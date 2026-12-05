@@ -1,0 +1,6 @@
+RewriteEngine On
+RewriteRule ^config\.php - [F,L]
+RewriteRule ^config\.example\.php - [F,L]
+RewriteRule ^storage/ - [F,L]
+RewriteRule ^src/ - [F,L]
+RewriteRule ^views/ - [F,L]

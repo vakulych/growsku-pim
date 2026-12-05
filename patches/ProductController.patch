@@ -1,0 +1,39 @@
+--- src/Controllers/ProductController.php, метод update() ---
+
+// ПЕРЕД обновлением — берём старые значения:
+$old = DB::fetch('SELECT * FROM products WHERE id = :id', ['id' => $id]);
+
+// ... существующий код обновления ...
+
+// ПОСЛЕ успешного обновления — считаем diff и пишем историю:
+$diff = [];
+foreach ($data as $k => $v) {                    // $data — то, что реально сохранял
+    $o = $old[$k] ?? null;
+    if ((string)$o !== (string)$v) $diff[$k] = ['old' => $o, 'new' => $v];
+}
+if ($diff) {
+    EditHistory::record((int)$id, $diff);
+}
+
+--- views/products/show.php — вставь где-нибудь внизу карточки: ---
+<?php $hist = \App\EditHistory::latest((int)$product['id'], 5); ?>
+<?php if ($hist): ?>
+<section class="panel edit-history">
+    <h3><?= e(__('Edit history')) ?></h3>
+    <?php foreach ($hist as $h): ?>
+        <div class="eh-row">
+            <span class="eh-user"><?= e($h['user_name']) ?></span>
+            <time datetime="<?= e($h['created_at']) ?>"><?= e(date('d.m.Y H:i', strtotime($h['created_at']))) ?></time>
+            <span class="eh-fields"><?= e(\App\EditHistory::changedFields($h['changes'])) ?></span>
+        </div>
+    <?php endforeach; ?>
+</section>
+<?php endif; ?>
+
+--- В шапке карточки — кто последний правил: ---
+<?php $touch = \App\EditHistory::lastTouch((int)$product['id']); ?>
+<?php if ($touch): ?>
+    <span class="last-touch" title="<?= e($touch['created_at']) ?>">
+        <?= e($touch['user_name']) ?> &middot; <?= e(date('d.m.Y H:i', strtotime($touch['created_at']))) ?>
+    </span>
+<?php endif; ?>

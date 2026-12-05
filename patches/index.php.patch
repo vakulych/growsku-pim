@@ -1,0 +1,29 @@
+--- public/index.php (фрагменты для вставки) ---
+
+// 1) Подключи новые сервисы после остальных require:
+require $root . '/src/Tenant.php';
+require $root . '/src/EditHistory.php';
+require $root . '/src/ApiAuth.php';
+require $root . '/src/Controllers/ApiProductsController.php';
+
+// 2) После  App\DB::init($config['db']);  добавь:
+App\Tenant::init($config);
+
+// 3) Security headers — сразу после инициализации:
+header('X-Frame-Options: SAMEORIGIN');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: strict-origin-when-cross-origin');
+header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
+header("Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'");
+
+// 4) Внутри $router->group(...) первой строкой (до всех защищённых роутов):
+App\Auth::requireAuth();
+App\Tenant::resolveForUser();
+
+// 5) Новые API-роуты (v2, с токеном) — за пределами auth-группы:
+$router->add('POST', '/api/v2/products',       [App\Controllers\ApiProductsController::class, 'upsert']);
+$router->add('POST', '/api/v2/products/batch', [App\Controllers\ApiProductsController::class, 'batch']);
+
+// 6) Старые публичные /api/v1/* — либо удали, либо закрой токеном:
+$router->add('GET', '/api/v1/products', [App\Controllers\ApiController::class, 'products']);
+// -> в начале метода products() контроллера добавь: App\ApiAuth::requireToken('read');

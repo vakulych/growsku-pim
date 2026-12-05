@@ -1,0 +1,23 @@
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [QSA,L]
+
+RewriteRule ^landing/landing_config\.php$ - [F,L]
+RewriteRule ^landing_config\.php$ - [F,L]
+
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType text/css                 "access plus 30 days"
+    ExpiresByType application/javascript   "access plus 30 days"
+    ExpiresByType image/png                "access plus 30 days"
+    ExpiresByType image/jpeg               "access plus 30 days"
+    ExpiresByType image/svg+xml            "access plus 30 days"
+</IfModule>
+
+<IfModule mod_php.c>
+    php_value upload_max_filesize 256M
+    php_value post_max_size       260M
+    php_value memory_limit        512M
+    php_value max_execution_time  300
+</IfModule>

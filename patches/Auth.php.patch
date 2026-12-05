@@ -1,0 +1,41 @@
+--- src/Auth.php ---
+
+// 1) isAdmin(): владелец организации = тоже админ:
+    public static function isAdmin(): bool
+    {
+        $r = $_SESSION['role'] ?? '';
+        return self::check() && in_array($r, ['owner', 'admin'], true);
+    }
+
+// 2) В attempt() ДО password_verify — защита от брутфорса (5 попыток / 10 мин):
+    public static function tooManyAttempts(string $login): bool
+    {
+        $ip = inet_pton($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+        $r = Tenant::central()->prepare(
+            'SELECT attempts, locked_until FROM login_attempts WHERE login = ? AND ip = ?'
+        );
+        $r->execute([$login, $ip]);
+        $row = $r->fetch();
+        if (!$row) return false;
+        if ($row['locked_until'] && strtotime($row['locked_until']) > time()) return true;
+        return (int)$row['attempts'] >= 5;
+    }
+
+    public static function registerAttempt(string $login, bool $success): void
+    {
+        $ip = inet_pton($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+        if ($success) {
+            Tenant::central()->prepare('DELETE FROM login_attempts WHERE login = ? AND ip = ?')->execute([$login, $ip]);
+            return;
+        }
+        Tenant::central()->prepare(
+            'INSERT INTO login_attempts (login, ip, attempts, locked_until) VALUES (?, ?, 1, NULL)
+             ON DUPLICATE KEY UPDATE attempts = attempts + 1,
+                 locked_until = IF(attempts >= 4, DATE_ADD(NOW(), INTERVAL 10 MINUTE), NULL)'
+        )->execute([$login, $ip]);
+    }
+
+// 3) В AuthController::doLogin вызывай:
+//    if (App\Auth::tooManyAttempts($login)) { flash('Слишком много попыток. Подожди 10 минут.'); redirect('/login'); }
+//    $ok = App\Auth::attempt($login, $pass);
+//    App\Auth::registerAttempt($login, $ok);

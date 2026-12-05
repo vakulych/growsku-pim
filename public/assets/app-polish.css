@@ -1,0 +1,85 @@
+/* =========================================================
+   SKAY polish layer — подключается ПОСЛЕ app.css
+   Цвета/токены не трогаем, только глубина, движение, состояния
+   ========================================================= */
+
+/* ---- Микро-анимации и отклик ---- */
+.side-nav-link, .btn, .tree-tool, .seg-btn, .filter-toggle, .check { transition: background .15s ease, color .15s ease, border-color .15s ease, box-shadow .15s ease, transform .1s ease; }
+.btn:active { transform: translateY(1px); }
+a, button { -webkit-tap-highlight-color: transparent; }
+
+/* Фокус — видимое кольцо (доступность) */
+:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--radius); }
+
+/* ---- Панели: мягкая тень вместо плоских границ ---- */
+.panel, .catalog-topline, .list-head, .toolbar, .product-card, .filters-panel {
+  box-shadow: var(--shadow-2);
+}
+
+/* ---- Скелетоны при загрузке ---- */
+@keyframes skay-shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+.skeleton {
+  border-radius: var(--radius);
+  background: linear-gradient(90deg, var(--panel-2) 25%, var(--line) 50%, var(--panel-2) 75%);
+  background-size: 800px 100%;
+  animation: skay-shimmer 1.3s infinite linear;
+  color: transparent !important;
+  pointer-events: none;
+}
+
+/* ---- Тосты (добавь <div id="toasts"></div> в layout) ---- */
+#toasts { position: fixed; right: 18px; bottom: 18px; z-index: 999; display: flex; flex-direction: column; gap: 8px; max-width: 360px; }
+.toast {
+  display: flex; align-items: center; gap: 9px;
+  background: var(--text); color: #fff; font-size: 13px; font-weight: 600;
+  padding: 11px 14px; border-radius: 10px; box-shadow: var(--shadow-2);
+  animation: toast-in .22s cubic-bezier(.2,.9,.3,1.2);
+}
+.toast.ok { background: var(--green); }
+.toast.err { background: var(--red); }
+.toast.out { opacity: 0; transform: translateX(12px); transition: all .25s ease; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(.97); } }
+
+/* ---- Таблицы и списки ---- */
+.product-row, tr[data-id] { transition: background .12s ease; }
+.product-row:hover, tbody tr:hover { background: var(--primary-tint); }
+
+/* Липкий тулбар каталога */
+.toolbar { position: sticky; top: var(--tb-h); z-index: 40; }
+
+/* ---- Карточка товара ---- */
+.product-tabs button { position: relative; }
+.product-tabs button::after {
+  content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px;
+  background: var(--primary); border-radius: 2px;
+  transform: scaleX(0); transition: transform .18s ease;
+}
+.product-tabs button.active::after { transform: scaleX(1); }
+
+/* История правок */
+.edit-history { margin-top: 16px; }
+.edit-history h3 { font-size: 13px; margin-bottom: 8px; }
+.eh-row {
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--panel-2); margin-bottom: 6px; font-size: 12.5px;
+}
+.eh-user { font-weight: 700; color: var(--primary-dark); }
+.eh-row time { color: var(--dim); font-family: var(--mono); font-size: 11.5px; }
+.eh-fields { color: var(--text-soft); }
+.last-touch { font-size: 12px; color: var(--dim); margin-left: auto; }
+
+/* Бейджи состояний — чуть живее */
+.pill, .count-pill, .filters-badge { transition: all .15s ease; }
+
+/* ---- Скроллбары под цвет темы ---- */
+::-webkit-scrollbar-thumb { background: var(--line-strong); }
+
+/* ---- Кнопки: единый язык ---- */
+.btn { letter-spacing: .01em; }
+.btn-primary { box-shadow: 0 1px 2px rgba(39,64,159,.35); }
+.btn-primary:hover { box-shadow: 0 3px 8px rgba(39,64,159,.35); }
+
+/* Пустые состояния */
+.empty-state { text-align: center; color: var(--dim); padding: 42px 16px; }
+.empty-state svg { margin: 0 auto 10px; opacity: .4; }

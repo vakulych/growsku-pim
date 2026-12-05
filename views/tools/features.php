@@ -1,0 +1,6 @@
+<div class="page"><div class="page-head"><h1><?= e(__('Characteristics')) ?></h1></div>
+<?php if(\App\Auth::isAdmin()): ?><p><a class="btn" href="<?= e(base_url('/features/ai')) ?>"><?= e(__('AI settings')) ?></a></p><?php endif; ?>
+<form class="toolbar"><input type="search" name="q" value="<?= e($q) ?>" placeholder="<?= e(__('Search characteristics')) ?>"><button class="btn"><?= e(__('Search label')) ?></button></form>
+<div class="card"><h2><?= e(__('Edit characteristics')) ?></h2><div class="table-wrap"><table class="mini-table"><tr><th><?= e(__('Name')) ?></th><th><?= e(__('Article')) ?></th><th><?= e(__('Characteristics')) ?></th></tr>
+<?php foreach ($products as $p): ?><tr><td><a href="<?= e(base_url('/product/'.(int)$p['id'].'#params-form')) ?>"><?= e($p['name']) ?></a></td><td><?= e($p['article']) ?></td><td><?= (int)$p['param_count'] ?></td></tr><?php endforeach; ?></table></div></div>
+<div class="card"><div class="table-wrap"><table class="mini-table"><tr><th><?= e(__('Parameter name')) ?></th><th><?= e(__('Value')) ?></th><th><?= e(__('Products count')) ?></th></tr><?php foreach ($features as $f): ?><tr><td><?= e($f['name']) ?></td><td><?= e($f['value']) ?></td><td><?= (int)$f['c'] ?></td></tr><?php endforeach; ?></table></div></div></div>

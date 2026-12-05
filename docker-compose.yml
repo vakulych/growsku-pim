@@ -1,0 +1,33 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./:/var/www/html
+    depends_on:
+      db:
+        condition: service_healthy
+    command: bash -lc "mkdir -p storage/uploads storage/exports public/assets/avatars && chown -R www-data:www-data storage public/assets/avatars && apache2-foreground"
+    environment:
+      APACHE_DOCUMENT_ROOT: /var/www/html/public
+
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: skay_catalog
+      MYSQL_USER: skay_user
+      MYSQL_PASSWORD: d13d08af19e8740dfd2de30ee9da5816
+      MYSQL_ROOT_PASSWORD: d4452cbfa53ee704851beecd054bdaa1
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-pd4452cbfa53ee704851beecd054bdaa1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  mysql_data:

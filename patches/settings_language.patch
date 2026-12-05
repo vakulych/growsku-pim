@@ -1,0 +1,20 @@
+--- Перенос переключателя языка из шапки/сайдбара в настройки ---
+
+-- В миграцию: ALTER TABLE users ADD COLUMN lang VARCHAR(5) NOT NULL DEFAULT 'uk';
+
+// SettingsController::update — добавь:
+$lang = in_array($_POST['lang'] ?? '', ['uk', 'ru', 'en'], true) ? $_POST['lang'] : 'uk';
+DB::update('users', ['lang' => $lang], 'id = :id', ['id' => (int)$_SESSION['uid']]);
+$_SESSION['lang'] = $lang;
+
+// views/settings/*.php — блок:
+<div class="form-row">
+    <label><?= e(__('Interface language')) ?></label>
+    <select name="lang">
+        <option value="uk" <?= ($user['lang'] ?? 'uk') === 'uk' ? 'selected' : '' ?>>Українська</option>
+        <option value="ru" <?= ($user['lang'] ?? '') === 'ru' ? 'selected' : '' ?>>Русский</option>
+        <option value="en" <?= ($user['lang'] ?? '') === 'en' ? 'selected' : '' ?>>English</option>
+    </select>
+</div>
+
+// helpers.php — app_lang() читает $_SESSION['lang'], при первом входе — из users.lang.
