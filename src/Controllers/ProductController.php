@@ -119,7 +119,7 @@ final class ProductController
             $fields['slug'] = self::slugify($fields['name']);
         }
 
-        if ((Auth::user()['role'] ?? 'manager') !== 'admin') {
+        if (!Auth::isAdmin()) {
             DB::insert('product_drafts', [
                 'product_id' => $id,
                 'user_id' => Auth::user()['id'] ?? null,

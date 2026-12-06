@@ -40,7 +40,7 @@ final class DashboardController
                                      ORDER BY h.id DESC LIMIT 8");
         } catch (\Throwable $e) { $changes = []; }
         $activity = [];
-        if ($user && ($user['role'] ?? '') === 'admin') {
+        if ($user && in_array(($user['role'] ?? ''), ['owner','admin'], true)) {
             try { $activity = DB::fetchAll('SELECT user_login, action, entity_type, entity_id, created_at FROM audit_logs ORDER BY id DESC LIMIT 8'); }
             catch (\Throwable $e) { $activity = []; }
         }

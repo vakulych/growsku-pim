@@ -6,6 +6,8 @@ namespace App;
 final class Auth
 {
     private static array $config;
+    private static ?string $routePermission = null;
+    private const PERMISSIONS = ['dashboard.view','catalog.view','catalog.edit','suppliers.view','suppliers.manage','pricing.manage','export.view','export.manage','quality.view','inventory.view'];
 
     public static function init(array $config): void
     {
@@ -40,6 +42,8 @@ final class Auth
         $_SESSION['uid']    = (int)$u['id'];
         $_SESSION['login']  = $u['login'];
         $_SESSION['role']   = $u['role'];
+        $_SESSION['permissions'] = $u['permissions'] ? (json_decode((string)$u['permissions'], true) ?: []) : null;
+        $_SESSION['org_id'] = (int)($u['org_id'] ?? 0);
         $_SESSION['name']   = $u['full_name'] ?: $u['login'];
         $_SESSION['avatar'] = $u['avatar_path'] ?? null;
         session_regenerate_id(true);
@@ -76,12 +80,47 @@ final class Auth
             'role'   => $_SESSION['role']  ?? 'manager',
             'name'   => $_SESSION['name']  ?? '',
             'avatar' => $_SESSION['avatar'] ?? null,
+            'org_id' => (int)($_SESSION['org_id'] ?? 0),
         ];
     }
 
     public static function isAdmin(): bool
     {
-        return self::check() && ($_SESSION['role'] ?? '') === 'admin';
+        return self::check() && in_array(($_SESSION['role'] ?? ''), ['owner','admin'], true);
+    }
+
+    public static function permissions(): array
+    {
+        if (self::isAdmin()) return self::PERMISSIONS;
+        $permissions = $_SESSION['permissions'] ?? null;
+        return is_array($permissions) ? array_values(array_intersect($permissions, self::PERMISSIONS)) : ['dashboard.view','catalog.view','catalog.edit','suppliers.view','export.view','quality.view','inventory.view'];
+    }
+
+    public static function can(string $permission): bool
+    {
+        self::refreshAccess();
+        return self::isAdmin() || ($permission !== 'team.manage' && in_array($permission, self::permissions(), true));
+    }
+
+    public static function refreshAccess(): void
+    {
+        if (!self::check()) return;
+        $account = DB::fetch('SELECT role,permissions,org_id,is_active FROM users WHERE id=:id', ['id'=>(int)$_SESSION['uid']]);
+        if (!$account || !(int)$account['is_active']) {
+            self::logout();
+            redirect('/login');
+        }
+        $_SESSION['role'] = $account['role'];
+        $_SESSION['permissions'] = $account['permissions'] ? (json_decode((string)$account['permissions'], true) ?: []) : null;
+        $_SESSION['org_id'] = (int)($account['org_id'] ?? 0);
+    }
+
+    public static function setRoutePermission(?string $permission): void { self::$routePermission = $permission; }
+
+    public static function requirePermission(string $permission): void
+    {
+        self::requireAuth();
+        if (!self::can($permission)) { http_response_code(403); exit('Недостаточно прав для этого действия.'); }
     }
 
     public static function requireAuth(): void
@@ -94,7 +133,7 @@ final class Auth
     public static function requireAdmin(): void
     {
         self::requireAuth();
-        if (!self::isAdmin()) {
+        if (!self::isAdmin() && !(self::$routePermission && self::can(self::$routePermission))) {
             http_response_code(403);
             exit(__('Access denied admin required'));
         }

@@ -72,6 +72,8 @@ $router->add('GET',  '/login',  [App\Controllers\AuthController::class, 'showLog
 $router->add('POST', '/login',  [App\Controllers\AuthController::class, 'doLogin']);
 $router->add('GET',  '/logout', [App\Controllers\AuthController::class, 'logout']);
 $router->add('GET',  '/feed/{token}', [App\Controllers\ExportController::class, 'feed']);
+$router->add('GET',  '/invite/{token}', [App\Controllers\UsersController::class, 'accept']);
+$router->add('POST', '/invite/{token}', [App\Controllers\UsersController::class, 'accept']);
 $router->add('GET',  '/api/v1/stats', [App\Controllers\ApiController::class, 'stats']);
 $router->add('GET',  '/api/v1/suppliers', [App\Controllers\ApiController::class, 'suppliers']);
 $router->add('GET',  '/api/v1/products', [App\Controllers\ApiController::class, 'products']);
@@ -172,6 +174,7 @@ $router->group(function($r) {
     $r->add('POST', '/users',           [App\Controllers\UsersController::class, 'create']);
     $r->add('POST', '/users/{id}',      [App\Controllers\UsersController::class, 'update']);
     $r->add('POST', '/users/{id}/del',  [App\Controllers\UsersController::class, 'delete']);
+    $r->add('POST', '/users/invitations/{id}/revoke', [App\Controllers\UsersController::class, 'revokeInvite']);
 });
 
 $router->dispatch();

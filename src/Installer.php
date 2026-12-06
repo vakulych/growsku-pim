@@ -465,6 +465,8 @@ SQL;
             ]);
         }
 
+        self::ensureTeamSchema($config);
+
         if (!DB::fetch("SHOW FULL TABLES LIKE 'effective_products'")) {
             require_once __DIR__.'/PreferredOffer.php';
             PreferredOffer::installView();
@@ -473,6 +475,49 @@ SQL;
             if (!is_dir($d)) @mkdir($d, 0775, true);
             @file_put_contents($d . '/.htaccess', "Require all denied\nDeny from all\n");
             @file_put_contents($d . '/index.html', '');
+        }
+    }
+
+    private static function ensureTeamSchema(array $config): void
+    {
+        $pdo = DB::pdo();
+        $roleColumn = $pdo->query("SHOW COLUMNS FROM users LIKE 'role'")->fetch(\PDO::FETCH_ASSOC);
+        if ($roleColumn && !str_contains((string)$roleColumn['Type'], "'owner'")) {
+            $pdo->exec("ALTER TABLE users MODIFY role ENUM('owner','admin','manager') NOT NULL DEFAULT 'manager'");
+        }
+        $columns = $pdo->query('SHOW COLUMNS FROM users')->fetchAll(\PDO::FETCH_COLUMN);
+        if (!in_array('org_id', $columns, true)) $pdo->exec('ALTER TABLE users ADD COLUMN org_id INT UNSIGNED NULL AFTER id');
+        if (!in_array('permissions', $columns, true)) $pdo->exec('ALTER TABLE users ADD COLUMN permissions JSON NULL AFTER role');
+        $pdo->exec("CREATE TABLE IF NOT EXISTS organizations (
+          id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, name VARCHAR(190) NOT NULL,
+          slug VARCHAR(64) NOT NULL UNIQUE, db_name VARCHAR(64) NOT NULL,
+          is_active TINYINT(1) NOT NULL DEFAULT 1, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          owner_id INT UNSIGNED NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS team_invitations (
+          id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, org_id INT UNSIGNED NOT NULL,
+          login VARCHAR(64) NOT NULL, full_name VARCHAR(120) NULL, role ENUM('admin','manager') NOT NULL DEFAULT 'manager',
+          permissions JSON NOT NULL, token_hash CHAR(64) NOT NULL UNIQUE,
+          invited_by INT UNSIGNED NOT NULL, expires_at DATETIME NOT NULL,
+          accepted_at DATETIME NULL, revoked_at DATETIME NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          INDEX idx_team_invites_org (org_id, accepted_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $inviteColumns = $pdo->query('SHOW COLUMNS FROM team_invitations')->fetchAll(\PDO::FETCH_COLUMN);
+        if (!in_array('role', $inviteColumns, true)) $pdo->exec("ALTER TABLE team_invitations ADD COLUMN role ENUM('admin','manager') NOT NULL DEFAULT 'manager' AFTER full_name");
+        if (!in_array('revoked_at', $inviteColumns, true)) $pdo->exec('ALTER TABLE team_invitations ADD COLUMN revoked_at DATETIME NULL AFTER accepted_at');
+        $org = $pdo->query('SELECT id FROM organizations ORDER BY id LIMIT 1')->fetchColumn();
+        if (!$org) {
+            $ins = $pdo->prepare('INSERT INTO organizations (name,slug,db_name) VALUES (?,?,?)');
+            $ins->execute(['Моя команда', 'main-team', $config['db']['name']]);
+            $org = (int)$pdo->lastInsertId();
+        }
+        $org = (int)$org;
+        $pdo->prepare('UPDATE users SET org_id = ? WHERE org_id IS NULL')->execute([$org]);
+        $owner = $pdo->query("SELECT id FROM users WHERE role IN ('owner','admin') AND is_active=1 ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, id LIMIT 1")->fetchColumn();
+        if (!$owner) $owner = $pdo->query('SELECT id FROM users WHERE is_active=1 ORDER BY id LIMIT 1')->fetchColumn();
+        if ($owner) {
+            $pdo->prepare("UPDATE users SET role='owner' WHERE id=? AND role<>'owner'")->execute([(int)$owner]);
+            $pdo->prepare('UPDATE organizations SET owner_id=? WHERE id=? AND (owner_id IS NULL OR owner_id<>?)')->execute([(int)$owner, $org, (int)$owner]);
         }
     }
 

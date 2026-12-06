@@ -22,37 +22,40 @@ if (!function_exists('nav_is_active')) {
     }
 }
 if (!function_exists('nav_icon')) {
+    /* Icons: Lucide (https://lucide.dev), ISC license. */
     function nav_icon(string $name): string {
         $paths = [
-            'grid'      => '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>',
-            'box'       => '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5L12 12l8-4.5"/><path d="M12 12v9"/>',
-            'truck'     => '<rect x="1.5" y="6.5" width="13" height="9.5" rx="1"/><path d="M14.5 10h4l3 3v3h-7z"/><circle cx="6" cy="18.2" r="1.7"/><circle cx="17.3" cy="18.2" r="1.7"/>',
-            'tag'       => '<path d="M3 11.5V5a2 2 0 012-2h6.5L21 12.5l-8.5 8.5L3 11.5z"/><circle cx="8" cy="8" r="1.4"/>',
-            'download'  => '<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/>',
-            'refresh'   => '<path d="M4 4v6h6"/><path d="M20 20v-6h-6"/><path d="M5.3 9.3a7 7 0 0112-3.1M18.7 14.7a7 7 0 01-12 3.1"/>',
-            'sheet'     => '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/>',
-            'shuffle'   => '<path d="M4 5h3.5l7 14H18"/><path d="M4 19h3.5l2.2-4.4"/><path d="M14.5 5H18"/><path d="M18 5l-3.5 3.5M18 19l-3.5-3.5"/>',
-            'copy'      => '<rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M4.5 14.5h-1a2 2 0 01-2-2v-9a2 2 0 012-2h9a2 2 0 012 2v1"/>',
-            'file'      => '<path d="M13.5 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8.5z"/><path d="M13.5 3v5.5H19"/>',
-            'zap'       => '<path d="M12.5 2L4 13.5h6.5L10 22l8.5-11.5H12z"/>',
-            'send'      => '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/>',
-            'sliders'   => '<line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="7" cy="18" r="2"/>',
-            'percent'   => '<line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.7" cy="6.7" r="2.4"/><circle cx="17.3" cy="17.3" r="2.4"/>',
-            'settings'  => '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.9 2.9l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.6V21a2 2 0 01-4 0v-.2a1.7 1.7 0 00-1-1.6 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.9-2.9l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.6-1H3a2 2 0 010-4h.2a1.7 1.7 0 001.6-1 1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.9-2.9l.1.1a1.7 1.7 0 001.9.3H9a1.7 1.7 0 001.6-1V3a2 2 0 014 0v.2a1.7 1.7 0 001.6 1 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.9 2.9l-.1.1a1.7 1.7 0 00-.3 1.9v.1a1.7 1.7 0 001.6 1H21a2 2 0 010 4h-.2a1.7 1.7 0 00-1.6 1z"/>',
-            'users'     => '<path d="M17 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.9"/><path d="M16 3.1a4 4 0 010 7.8"/>',
-            'clipboard' => '<path d="M9 2h6a1 1 0 011 1v1H8V3a1 1 0 011-1z"/><rect x="5" y="4" width="14" height="18" rx="2"/><path d="M9 12h6M9 16h6"/>',
-            'database'  => '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
-            'logout'    => '<path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
-            'menu'      => '<line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>',
-            'chevron'   => '<polyline points="15 18 9 12 15 6"/>',
-            'x'         => '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+            'grid'      => '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
+            'box'       => '<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/>',
+            'truck'     => '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
+            'tag'       => '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>',
+            'download'  => '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
+            'refresh'   => '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+            'sheet'     => '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M8 13h2"/><path d="M14 13h2"/><path d="M8 17h2"/><path d="M14 17h2"/>',
+            'shuffle'   => '<path d="m18 14 4 4-4 4"/><path d="m18 2 4 4-4 4"/><path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22"/><path d="M2 6h1.972a4 4 0 0 1 3.6 2.2"/><path d="M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45"/>',
+            'copy'      => '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+            'file'      => '<path d="M12.659 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v9.34"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10.378 12.622a1 1 0 0 1 3 3.003L8.36 20.637a2 2 0 0 1-.854.506l-2.867.837a.5.5 0 0 1-.62-.62l.836-2.869a2 2 0 0 1 .506-.853z"/>',
+            'zap'       => '<path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2"/><path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06"/><path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8"/>',
+            'send'      => '<path d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z"/><path d="M20.7 3.3 9.34 14.66"/>',
+            'sliders'   => '<path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/>',
+            'percent'   => '<line x1="19" x2="5" y1="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
+            'settings'  => '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>',
+            'users'     => '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>',
+            'clipboard' => '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>',
+            'scroll'    => '<path d="M15 12h-5"/><path d="M15 8h-5"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/>',
+            'warehouse' => '<path d="M18 21V10a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1v11"/><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 1.132-1.803l7.95-3.974a2 2 0 0 1 1.837 0l7.948 3.974A2 2 0 0 1 22 8z"/><path d="M6 13h12"/><path d="M6 17h12"/>',
+            'database'  => '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 12a9 3 0 0 0 5 2.69"/><path d="M21 9.3V5"/><path d="M3 5v14a9 3 0 0 0 6.47 2.88"/><path d="M12 12v4h4"/><path d="M13 20a5 5 0 0 0 9-3 4.5 4.5 0 0 0-4.5-4.5c-1.33 0-2.54.54-3.41 1.41L12 16"/>',
+            'logout'    => '<path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>',
+            'menu'      => '<path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/>',
+            'chevron'   => '<path d="m15 18-6-6 6-6"/>',
+            'x'         => '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
         ];
         $d = $paths[$name] ?? $paths['grid'];
         return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' . $d . '</svg>';
     }
 }
 
-$isAdmin = $user && ($user['role'] === 'admin');
+$isAdmin = $user && in_array(($user['role'] ?? ''), ['owner', 'admin'], true);
 
 /* nav model: [href, label, icon] plus optional group headers */
 $navTop = [
@@ -64,7 +67,7 @@ $navGroups = [
         ['/suppliers', __('Suppliers'), 'truck'],
         ['/pricing', __('Pricing nav'), 'tag'],
         ['/margin', __('Margin nav'), 'percent'],
-        ['/inventory', __('Inventory nav'), 'box'],
+        ['/inventory', __('Inventory nav'), 'warehouse'],
         ['/export', __('Export'), 'download'],
     ],
     __('Import and data nav') => [
@@ -81,7 +84,7 @@ $navGroups = [
     __('System nav') => array_values(array_filter([
         ['/settings/currency', __('Settings'), 'settings'],
         $isAdmin ? ['/users', __('Users'), 'users'] : null,
-        $isAdmin ? ['/audit', __('Audit nav'), 'clipboard'] : null,
+        $isAdmin ? ['/audit', __('Audit nav'), 'scroll'] : null,
         $isAdmin ? ['/backups', __('Backups nav'), 'database'] : null,
     ])),
 ];
@@ -105,7 +108,8 @@ if ($user && ($menuPaths = \App\MenuPreferences::get()) !== null) {
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="<?= e(base_url('assets/app.css')) ?>?v=20261205b">
 <link rel="stylesheet" href="<?= e(base_url('assets/app-polish.css')) ?>?v=20261206f">
-<link rel="stylesheet" href="<?= e(base_url('assets/workbench.css')) ?>?v=20261206h">
+<link rel="stylesheet" href="<?= e(base_url('assets/workbench.css')) ?>?v=20261206f">
+<link rel="stylesheet" href="<?= e(base_url('assets/studio.css')) ?>?v=20261206s">
 <?php if ($user): ?>
 <meta id="csrf" data-token="<?= e(csrf_token()) ?>">
 
@@ -166,10 +170,6 @@ if ($user && ($menuPaths = \App\MenuPreferences::get()) !== null) {
         <header class="topbar">
             <button type="button" class="topbar-burger" id="side-nav-burger" aria-label="<?= e(__('Open menu nav')) ?>"><?= nav_icon('menu') ?></button>
             <button type="button" class="topbar-rail-btn" id="topbar-rail-btn" title="<?= e(__('Toggle menu nav')) ?>"><?= nav_icon('menu') ?></button>
-            <div class="lang-switch" aria-label="Language" style="margin-left:auto;">
-                <a class="<?= $lang === 'uk' ? 'on' : '' ?>" href="<?= e(lang_url('uk')) ?>">UA</a>
-                <a class="<?= $lang === 'ru' ? 'on' : '' ?>" href="<?= e(lang_url('ru')) ?>">RU</a>
-            </div>
             <div class="topbar-user">
                 <span class="uname"><?= e($user['name'] ?: $user['login']) ?></span>
                 <a class="btn btn-sm btn-ghost" href="<?= e(base_url('/logout')) ?>"><?= nav_icon('logout') ?></a>

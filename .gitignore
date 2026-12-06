@@ -1,0 +1,14 @@
+/config.php
+/landing_config.php
+/storage/
+/public/media/
+/public/assets/avatars/
+/.upload/
+/.safety-checkpoints/
+/Installer.php
+/ApiExportController.php
+/ApiExportService.php
+/currency.php
+/helpers.php
+/layout.php
+/workbench.css

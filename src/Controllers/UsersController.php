@@ -8,75 +8,102 @@ use App\DB;
 
 final class UsersController
 {
+    private const PERMISSIONS = [
+        'dashboard.view'=>'Дашборд', 'catalog.view'=>'Перегляд каталогу', 'catalog.edit'=>'Редагування товарів',
+        'suppliers.view'=>'Перегляд постачальників', 'suppliers.manage'=>'Керування постачальниками',
+        'pricing.manage'=>'Правила цін', 'export.view'=>'Перегляд експорту', 'export.manage'=>'Створення експорту',
+        'quality.view'=>'Якість даних', 'inventory.view'=>'Залишки та маржа',
+    ];
+
     public function __construct(private array $config) {}
 
     public function index(): void
     {
         Auth::requireAdmin();
-        $users = DB::fetchAll('SELECT id, login, role, full_name, is_active, created_at FROM users ORDER BY id');
-        echo view('users/index', [
-            'app_name' => $this->config['app_name'],
-            'user'     => Auth::user(),
-            'users'    => $users,
-            'notice'   => flash('notice'),
-            'error'    => flash('error'),
-        ]);
+        $users = DB::fetchAll('SELECT id,login,role,full_name,is_active,created_at,permissions FROM users WHERE org_id=:org ORDER BY id', ['org'=>(int)(Auth::user()['org_id'] ?? 0)]);
+        foreach ($users as &$u) $u['permissions'] = $u['permissions'] ? (json_decode((string)$u['permissions'], true) ?: []) : null;
+        unset($u);
+        $invites = DB::fetchAll('SELECT id,login,role,expires_at,created_at FROM team_invitations WHERE org_id=:org AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>NOW() ORDER BY id DESC', ['org'=>(int)(Auth::user()['org_id'] ?? 0)]);
+        $stats=[];
+        foreach (DB::fetchAll("SELECT user_id,COUNT(*) AS actions_30d,MAX(created_at) AS last_activity,SUM(action='product_draft_create') AS drafts_30d FROM audit_logs WHERE created_at>=DATE_SUB(NOW(),INTERVAL 30 DAY) AND action IN ('product_update','product_draft_create','product_params_update','product_images_update','product_translations_update','product_auto_translate','preferred_offer_update') GROUP BY user_id") as $row) $stats[(int)$row['user_id']]=$row;
+        $inviteUrl=$_SESSION['new_invite_url']??null; unset($_SESSION['new_invite_url']);
+        echo view('users/index', ['app_name'=>$this->config['app_name'],'user'=>Auth::user(),'users'=>$users,'invites'=>$invites,'stats'=>$stats,'permissionLabels'=>self::PERMISSIONS,'inviteUrl'=>$inviteUrl,'notice'=>flash('notice'),'error'=>flash('error')]);
     }
 
     public function create(): void
     {
-        Auth::requireAdmin();
-        csrf_check();
-        $login = trim((string)($_POST['login'] ?? ''));
-        $pass  = (string)($_POST['password'] ?? '');
-        $role  = ($_POST['role'] ?? '') === 'admin' ? 'admin' : 'manager';
-        $full  = trim((string)($_POST['full_name'] ?? ''));
-        if ($login === '' || strlen($pass) < 4) { flash('error', __('Login password required')); redirect('/users'); }
-        try {
-            DB::insert('users', [
-                'login'         => mb_substr($login, 0, 64),
-                'password_hash' => password_hash($pass, PASSWORD_BCRYPT),
-                'role'          => $role,
-                'full_name'     => mb_substr($full, 0, 120) ?: null,
-            ]);
-            flash('notice', __('User created'));
-        } catch (\Throwable $e) {
-            flash('error', __('Create failed') . $e->getMessage());
-        }
+        Auth::requireAdmin(); csrf_check();
+        $login = mb_strtolower(trim((string)($_POST['login'] ?? '')));
+        $full = trim((string)($_POST['full_name'] ?? ''));
+        $role = (($_POST['role'] ?? '') === 'admin' && (Auth::user()['role'] ?? '') === 'owner') ? 'admin' : 'manager';
+        $org = (int)(Auth::user()['org_id'] ?? 0);
+        $permissions = array_values(array_intersect(array_keys(self::PERMISSIONS), (array)($_POST['permissions'] ?? [])));
+        if (!filter_var($login, FILTER_VALIDATE_EMAIL) || !$org) { flash('error','Вкажіть коректну електронну адресу.'); redirect('/users'); }
+        if ($role === 'admin') $permissions = [];
+        if (DB::fetch('SELECT id FROM users WHERE login=:l', ['l'=>$login]) || DB::fetch('SELECT id FROM team_invitations WHERE login=:l AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>NOW()', ['l'=>$login])) { flash('error','Для цієї адреси вже є акаунт або активне запрошення.'); redirect('/users'); }
+        $token = bin2hex(random_bytes(32));
+        DB::insert('team_invitations', ['org_id'=>$org,'login'=>mb_substr($login,0,64),'full_name'=>mb_substr($full,0,120) ?: null,'role'=>$role,'permissions'=>json_encode($permissions),'token_hash'=>hash('sha256',$token),'invited_by'=>(int)Auth::user()['id'],'expires_at'=>date('Y-m-d H:i:s',time()+7*86400)]);
+        $_SESSION['new_invite_url'] = base_url('/invite/'.$token);
+        flash('notice','Запрошення створено. Скопіюйте посилання нижче та надішліть учаснику. Воно діє 7 днів.');
         redirect('/users');
     }
 
     public function update(array $args): void
     {
-        Auth::requireAdmin();
-        csrf_check();
-        $id = (int)$args['id'];
-        $data = [
-            'full_name' => trim((string)($_POST['full_name'] ?? '')) ?: null,
-            'role'      => ($_POST['role'] ?? 'manager') === 'admin' ? 'admin' : 'manager',
-            'is_active' => !empty($_POST['is_active']) ? 1 : 0,
-        ];
-        $pass = (string)($_POST['password'] ?? '');
-        if ($pass !== '') {
-            if (strlen($pass) < 4) { flash('error', __('Password too short')); redirect('/users'); }
-            $data['password_hash'] = password_hash($pass, PASSWORD_BCRYPT);
-        }
-        DB::update('users', $data, 'id = :id', ['id' => $id]);
-        flash('notice', __('Updated'));
-        redirect('/users');
+        Auth::requireAdmin(); csrf_check();
+        $id=(int)$args['id']; $me=Auth::user();
+        $target=DB::fetch('SELECT id,role FROM users WHERE id=:id AND org_id=:org',['id'=>$id,'org'=>(int)$me['org_id']]);
+        if (!$target || $target['role']==='owner' || ($id===(int)$me['id']) || ($target['role']==='admin' && $me['role']!=='owner')) { flash('error','Цього учасника не можна змінити з вашою роллю.'); redirect('/users'); }
+        $role = (($_POST['role'] ?? '')==='admin' && $me['role']==='owner') ? 'admin' : 'manager';
+        $data=['full_name'=>mb_substr(trim((string)($_POST['full_name']??'')),0,120) ?: null,'is_active'=>!empty($_POST['is_active'])?1:0,'role'=>$role];
+        $data['permissions']=$role==='admin' ? null : json_encode(array_values(array_intersect(array_keys(self::PERMISSIONS),(array)($_POST['permissions']??[]))));
+        DB::update('users',$data,'id=:id AND org_id=:org',['id'=>$id,'org'=>(int)$me['org_id']]);
+        flash('notice','Права та дані учасника збережено.'); redirect('/users');
     }
 
     public function delete(array $args): void
     {
-        Auth::requireAdmin();
-        csrf_check();
-        $id = (int)$args['id'];
-        if ($id === (int)(Auth::user()['id'] ?? 0)) {
-            flash('error', __('Cannot delete self'));
-        } else {
-            DB::q('DELETE FROM users WHERE id = :i', ['i' => $id]);
-            flash('notice', __('User deleted'));
+        Auth::requireAdmin(); csrf_check();
+        $this->deactivate((int)$args['id']); redirect('/users');
+    }
+
+    public function revokeInvite(array $args): void
+    {
+        Auth::requireAdmin(); csrf_check();
+        DB::q('UPDATE team_invitations SET revoked_at=NOW() WHERE id=:id AND org_id=:org AND accepted_at IS NULL AND revoked_at IS NULL', ['id'=>(int)$args['id'],'org'=>(int)(Auth::user()['org_id']??0)]);
+        flash('notice','Запрошення відкликано.'); redirect('/users');
+    }
+
+    private function deactivate(int $id): void
+    {
+        $me=Auth::user(); $target=DB::fetch('SELECT id,role FROM users WHERE id=:id AND org_id=:org',['id'=>$id,'org'=>(int)$me['org_id']]);
+        if (!$target || $target['role']==='owner' || $id===(int)$me['id'] || ($target['role']==='admin' && $me['role']!=='owner')) { flash('error','Цього учасника не можна деактивувати.'); return; }
+        DB::q('UPDATE users SET is_active=0 WHERE id=:id AND org_id=:org',['id'=>$id,'org'=>(int)$me['org_id']]);
+        flash('notice','Доступ учасника вимкнено.');
+    }
+
+    public function accept(array $args): void
+    {
+        if (Auth::check()) { Auth::logout(); }
+        $token=(string)($args['token']??''); $invite=$this->findInvite($token);
+        if (!$invite) { http_response_code(404); echo 'Посилання недійсне або його строк дії минув.'; return; }
+        if (($_SERVER['REQUEST_METHOD']??'GET')==='POST') {
+            csrf_check(); $password=(string)($_POST['password']??'');
+            if (strlen($password)<10) { flash('error','Пароль має містити щонайменше 10 символів.'); redirect('/invite/'.$token); }
+            try {
+                DB::tx(function() use($invite,$password): void {
+                    DB::insert('users',['org_id'=>(int)$invite['org_id'],'login'=>$invite['login'],'password_hash'=>password_hash($password,PASSWORD_DEFAULT),'role'=>$invite['role'],'permissions'=>$invite['role']==='admin'?null:$invite['permissions'],'full_name'=>$invite['full_name'],'is_active'=>1]);
+                    DB::q('UPDATE team_invitations SET accepted_at=NOW() WHERE id=:id AND accepted_at IS NULL',['id'=>(int)$invite['id']]);
+                });
+                flash('notice','Акаунт створено. Увійдіть зі своєю адресою та паролем.'); redirect('/login');
+            } catch(\Throwable $e) { flash('error','Не вдалося створити акаунт: адреса вже використовується.'); redirect('/invite/'.$token); }
         }
-        redirect('/users');
+        echo view('users/accept_invite',['invite'=>$invite,'error'=>flash('error')],null);
+    }
+
+    private function findInvite(string $token): ?array
+    {
+        if (!preg_match('/^[a-f0-9]{64}$/',$token)) return null;
+        return DB::fetch('SELECT id,org_id,login,full_name,role,permissions FROM team_invitations WHERE token_hash=:hash AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>NOW()',['hash'=>hash('sha256',$token)]);
     }
 }
