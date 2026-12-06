@@ -19,13 +19,17 @@ final class Installer
 CREATE TABLE IF NOT EXISTS `users` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `login` VARCHAR(64) NOT NULL,
+  `email` VARCHAR(190) NULL,
+  `first_name` VARCHAR(80) NULL,
+  `last_name` VARCHAR(80) NULL,
   `password_hash` VARCHAR(255) NOT NULL,
   `role` ENUM('admin','manager') NOT NULL DEFAULT 'manager',
   `full_name` VARCHAR(120) NULL,
   `is_active` TINYINT(1) NOT NULL DEFAULT 1,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY(`id`),
-  UNIQUE KEY `uq_login`(`login`)
+  UNIQUE KEY `uq_login`(`login`),
+  UNIQUE KEY `uq_user_email`(`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `suppliers` (
@@ -488,6 +492,11 @@ SQL;
         $columns = $pdo->query('SHOW COLUMNS FROM users')->fetchAll(\PDO::FETCH_COLUMN);
         if (!in_array('org_id', $columns, true)) $pdo->exec('ALTER TABLE users ADD COLUMN org_id INT UNSIGNED NULL AFTER id');
         if (!in_array('permissions', $columns, true)) $pdo->exec('ALTER TABLE users ADD COLUMN permissions JSON NULL AFTER role');
+        if (!in_array('email', $columns, true)) $pdo->exec('ALTER TABLE users ADD COLUMN email VARCHAR(190) NULL AFTER login');
+        if (!in_array('first_name', $columns, true)) $pdo->exec('ALTER TABLE users ADD COLUMN first_name VARCHAR(80) NULL AFTER email');
+        if (!in_array('last_name', $columns, true)) $pdo->exec('ALTER TABLE users ADD COLUMN last_name VARCHAR(80) NULL AFTER first_name');
+        $emailIndex = $pdo->query("SHOW INDEX FROM users WHERE Key_name='uq_user_email'")->fetch();
+        if (!$emailIndex) $pdo->exec('ALTER TABLE users ADD UNIQUE KEY uq_user_email (email)');
         $pdo->exec("CREATE TABLE IF NOT EXISTS organizations (
           id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, name VARCHAR(190) NOT NULL,
           slug VARCHAR(64) NOT NULL UNIQUE, db_name VARCHAR(64) NOT NULL,
@@ -496,15 +505,19 @@ SQL;
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         $pdo->exec("CREATE TABLE IF NOT EXISTS team_invitations (
           id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, org_id INT UNSIGNED NOT NULL,
-          login VARCHAR(64) NOT NULL, full_name VARCHAR(120) NULL, role ENUM('admin','manager') NOT NULL DEFAULT 'manager',
+          login VARCHAR(64) NULL, email VARCHAR(190) NOT NULL, full_name VARCHAR(120) NULL, role ENUM('admin','manager') NOT NULL DEFAULT 'manager',
           permissions JSON NOT NULL, token_hash CHAR(64) NOT NULL UNIQUE,
           invited_by INT UNSIGNED NOT NULL, expires_at DATETIME NOT NULL,
           accepted_at DATETIME NULL, revoked_at DATETIME NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
           INDEX idx_team_invites_org (org_id, accepted_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         $inviteColumns = $pdo->query('SHOW COLUMNS FROM team_invitations')->fetchAll(\PDO::FETCH_COLUMN);
+        if (!in_array('email', $inviteColumns, true)) $pdo->exec('ALTER TABLE team_invitations ADD COLUMN email VARCHAR(190) NULL AFTER login');
         if (!in_array('role', $inviteColumns, true)) $pdo->exec("ALTER TABLE team_invitations ADD COLUMN role ENUM('admin','manager') NOT NULL DEFAULT 'manager' AFTER full_name");
         if (!in_array('revoked_at', $inviteColumns, true)) $pdo->exec('ALTER TABLE team_invitations ADD COLUMN revoked_at DATETIME NULL AFTER accepted_at');
+        $loginColumn = $pdo->query("SHOW COLUMNS FROM team_invitations LIKE 'login'")->fetch(\PDO::FETCH_ASSOC);
+        if ($loginColumn && $loginColumn['Null'] === 'NO') $pdo->exec('ALTER TABLE team_invitations MODIFY login VARCHAR(64) NULL');
+        $pdo->exec('UPDATE team_invitations SET email=login WHERE email IS NULL AND login IS NOT NULL');
         $org = $pdo->query('SELECT id FROM organizations ORDER BY id LIMIT 1')->fetchColumn();
         if (!$org) {
             $ins = $pdo->prepare('INSERT INTO organizations (name,slug,db_name) VALUES (?,?,?)');
