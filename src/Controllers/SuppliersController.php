@@ -35,6 +35,20 @@ final class SuppliersController
         $name = trim((string)($_POST['name'] ?? ''));
         if ($name === '') { flash('error', __('Enter supplier name')); redirect('/suppliers'); }
         $sourceUrl = trim((string)($_POST['source_url'] ?? ''));
+        $fileError = (int)($_FILES['xml']['error'] ?? UPLOAD_ERR_NO_FILE);
+        $hasFile = $fileError === UPLOAD_ERR_OK;
+        if (!$hasFile && $fileError !== UPLOAD_ERR_NO_FILE) {
+            flash('error', __('Supplier file upload failed'));
+            redirect('/suppliers');
+        }
+        if (($sourceUrl !== '') === $hasFile) {
+            flash('error', __('Supplier choose one source error'));
+            redirect('/suppliers');
+        }
+        if ($sourceUrl !== '' && (!filter_var($sourceUrl, FILTER_VALIDATE_URL) || !in_array(strtolower((string)parse_url($sourceUrl, PHP_URL_SCHEME)), ['http', 'https'], true))) {
+            flash('error', __('Invalid supplier URL'));
+            redirect('/suppliers');
+        }
         $markup = $this->num($_POST['markup_percent'] ?? '0');
         $interval = max(0, (int)($_POST['sync_interval_hours'] ?? 0)) ?: null;
 

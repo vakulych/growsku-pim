@@ -93,16 +93,21 @@
 
     <div class="card">
         <h2><?= e(__('Add supplier feed')) ?></h2>
-        <form method="post" action="<?= e(base_url('/suppliers/upload')) ?>" enctype="multipart/form-data" class="form-row">
+        <form id="supplier-add-form" method="post" action="<?= e(base_url('/suppliers/upload')) ?>" enctype="multipart/form-data" class="form-row">
             <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
             <label class="grow"><?= e(__('Supplier name')) ?>
                 <input type="text" name="name" required placeholder="<?= e(__('Supplier name placeholder')) ?>">
             </label>
-            <label class="grow2"><?= e(__('Supplier feed URL')) ?>
-                <input type="url" name="source_url" placeholder="https://supplier.com/catalog.csv">
+            <div class="supplier-source-picker" role="group" aria-label="<?= e(__('Supplier source type')) ?>">
+                <span><?= e(__('Supplier source type')) ?></span>
+                <label class="supplier-source-option"><input type="radio" name="supplier_source_mode" value="url" checked> <?= e(__('Supplier source URL option')) ?></label>
+                <label class="supplier-source-option"><input type="radio" name="supplier_source_mode" value="file"> <?= e(__('Supplier source file option')) ?></label>
+            </div>
+            <label class="grow2 supplier-source-field" data-supplier-source="url"><?= e(__('Supplier feed URL')) ?>
+                <input type="url" name="source_url" required placeholder="https://supplier.com/catalog.xml">
             </label>
-            <label class="file-col"><?= e(__('Supplier feed file')) ?>
-                <input type="file" name="xml" accept=".xml,.csv,.json,.xlsx,.txt,application/xml,text/xml,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+            <label class="file-col supplier-source-field" data-supplier-source="file" hidden><?= e(__('Supplier feed file')) ?>
+                <input type="file" name="xml" disabled accept=".xml,.csv,.json,.xlsx,.txt,application/xml,text/xml,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
             </label>
             <label class="narrow"><?= e(__('Supplier markup')) ?>
                 <input type="text" name="markup_percent" value="0" placeholder="15">
@@ -112,7 +117,24 @@
             </label>
             <button type="submit" class="btn btn-primary"><?= e(__('Upload and process')) ?></button>
         </form>
+        <p class="supplier-add-steps"><?= e(__('Supplier add steps')) ?></p>
         <p class="help-text"><?= e(__('Supplier feed help')) ?></p>
+        <script>
+        (() => {
+          const form=document.getElementById('supplier-add-form');
+          if(!form) return;
+          const panels=[...form.querySelectorAll('[data-supplier-source]')];
+          const setMode=mode=>panels.forEach(panel=>{
+            const active=panel.dataset.supplierSource===mode;
+            panel.hidden=!active;
+            const input=panel.querySelector('input');
+            input.disabled=!active;
+            input.required=active;
+          });
+          form.querySelectorAll('[name="supplier_source_mode"]').forEach(radio=>radio.addEventListener('change',()=>setMode(radio.value)));
+          setMode(form.querySelector('[name="supplier_source_mode"]:checked')?.value||'url');
+        })();
+        </script>
     </div>
 
     <div class="card">

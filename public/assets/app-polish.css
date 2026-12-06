@@ -182,6 +182,12 @@ a, button { -webkit-tap-highlight-color: transparent; }
   .filter-form { grid-template-columns:1fr; }
 }
 .supplier-jobs .page-head { margin-bottom: 10px; }
+.supplier-source-picker { flex: 0 0 100%; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--text-soft); font-size: 12px; }
+.supplier-source-option { display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); cursor: pointer; }
+.supplier-source-option:has(input:checked) { border-color: var(--primary); background: var(--primary-tint); color: var(--primary); }
+.supplier-source-option input { margin: 0; accent-color: var(--primary); }
+.supplier-source-field[hidden] { display: none !important; }
+.supplier-add-steps { margin: 12px 0 0; color: var(--text); font-size: 13px; }
 .supplier-job-list { display: grid; gap: 8px; }
 .supplier-job-row { display: grid; grid-template-columns: minmax(180px,1fr) minmax(120px,auto) minmax(100px,220px) 42px; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .supplier-job-main { display: grid; gap: 3px; min-width: 0; }

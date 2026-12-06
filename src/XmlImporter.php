@@ -441,11 +441,30 @@ final class XmlImporter
             $allSets = implode(',', array_map(static fn($field) => '`' . $field . '`=?', $allUpdateFields));
             $productUpdateAll = DB::pdo()->prepare('UPDATE products SET ' . $allSets . ' WHERE id=?');
 
-            $imageDelete = DB::pdo()->prepare('DELETE FROM product_images WHERE product_id=?');
-            $imageInsert = DB::pdo()->prepare('INSERT INTO product_images (product_id,url,sort) VALUES (?,?,?)');
-            $paramDelete = DB::pdo()->prepare('DELETE FROM product_params WHERE product_id=?');
-            $paramInsert = DB::pdo()->prepare('INSERT INTO product_params (product_id,name,value,sort) VALUES (?,?,?,?)');
             $historyInsert = DB::pdo()->prepare('INSERT INTO product_history (product_id,supplier_id,field,old_value,new_value,source) VALUES (?,?,?,?,?,?)');
+
+            // Feed attachment rows are often the most numerous writes (images and
+            // characteristics). Queue them in bounded batches instead of issuing
+            // one SQL round trip per image/parameter.
+            $imageDeleteIds = $paramDeleteIds = $imageRows = $paramRows = [];
+            $flushAttachments = static function () use (&$imageDeleteIds, &$paramDeleteIds, &$imageRows, &$paramRows): void {
+                foreach ([['product_images', &$imageDeleteIds], ['product_params', &$paramDeleteIds]] as &$entry) {
+                    [$table, $ids] = $entry;
+                    foreach (array_chunk(array_values(array_unique($ids)), 500) as $chunk) {
+                        DB::q('DELETE FROM `' . $table . '` WHERE product_id IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')', $chunk);
+                    }
+                }
+                unset($entry);
+                foreach ([['product_images', 'product_id,url,sort', &$imageRows, 3], ['product_params', 'product_id,name,value,sort', &$paramRows, 4]] as &$entry) {
+                    [$table, $columns, $rows, $width] = $entry;
+                    foreach (array_chunk($rows, 500) as $chunk) {
+                        $values = implode(',', array_fill(0, count($chunk), '(' . implode(',', array_fill(0, $width, '?')) . ')'));
+                        DB::q('INSERT INTO `' . $table . '` (' . $columns . ') VALUES ' . $values, array_merge(...$chunk));
+                    }
+                }
+                unset($entry);
+                $imageDeleteIds = $paramDeleteIds = $imageRows = $paramRows = [];
+            };
 
             $productTotal = count($products);
             $productDone = 0;
@@ -516,23 +535,25 @@ final class XmlImporter
                 }
 
                 if (!$existing || !empty($p['_image_present'])) {
-                    if ($existing) $imageDelete->execute([$pid]);
+                    if ($existing) $imageDeleteIds[] = $pid;
                     $sort = 0;
                     foreach ($p['images'] as $u) {
-                        $imageInsert->execute([$pid, mb_substr((string)$u, 0, 1000), $sort++]);
+                        $imageRows[] = [$pid, mb_substr((string)$u, 0, 1000), $sort++];
                     }
                 }
                 if (!$existing || (!empty($p['_params_present']) && empty($existing['params_edited']))) {
-                    if ($existing) $paramDelete->execute([$pid]);
+                    if ($existing) $paramDeleteIds[] = $pid;
                     $sort = 0;
                     foreach ($p['params'] as $pr) {
                         if (!isset($pr['name']) || $pr['name'] === '') continue;
-                        $paramInsert->execute([$pid, mb_substr((string)$pr['name'], 0, 191), (string)($pr['value'] ?? ''), $sort++]);
+                        $paramRows[] = [$pid, mb_substr((string)$pr['name'], 0, 191), (string)($pr['value'] ?? ''), $sort++];
                     }
                 }
                 $productDone++;
+                if ($productDone % 250 === 0) $flushAttachments();
                 if ($progress && ($productDone % 100 === 0 || $productDone === $productTotal)) $progress($productDone, $productTotal);
             }
+            $flushAttachments();
 
             // Products absent from this complete feed remain archived and unavailable.
             DB::q(
