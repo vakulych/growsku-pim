@@ -1,5 +1,5 @@
-<?php  ?>
-<div class="page">
+<?php $uiLang = app_lang(); ?>
+<div class="page settings-page">
     <div class="page-head">
         <h1><?= e(__('Currency settings')) ?></h1>
         <div class="page-sub"><?= e(__('Currency settings subtitle')) ?></div>
@@ -8,11 +8,42 @@
     <?php if ($notice): ?><div class="alert alert-ok"><?= e($notice) ?></div><?php endif; ?>
     <?php if ($error):  ?><div class="alert alert-error"><?= e($error) ?></div><?php endif; ?>
 
-    <form method="post" action="<?= e(base_url('/settings/currency')) ?>" class="form">
+    <div class="settings-layout">
+      <aside class="settings-nav" aria-label="<?= e(__('Settings sections')) ?>">
+        <div class="settings-nav-label"><?= e(__('Settings sections')) ?></div>
+        <a class="active" href="#ui-language"><span aria-hidden="true">◎</span><?= e(__('Interface language')) ?></a>
+        <a href="#rate-source"><span aria-hidden="true">↗</span><?= e(__('Rate source')) ?></a>
+        <a href="#export-currencies"><span aria-hidden="true">◉</span><?= e(__('Export currencies nav')) ?></a>
+      </aside>
+
+      <div class="settings-main">
+        <section class="card settings-section" id="ui-language">
+          <h2><?= e(__('Interface language')) ?></h2>
+          <div class="settings-section-head">
+            <span class="settings-icon" aria-hidden="true">◎</span>
+            <div><strong><?= e(__('Interface language')) ?></strong><p><?= e(__('Language applies throughout the system')) ?></p></div>
+          </div>
+          <div class="settings-language-options">
+            <a class="settings-language<?= $uiLang === 'uk' ? ' active' : '' ?>" href="<?= e(lang_url('uk')) ?>">
+              <span class="settings-language-code">UA</span><span class="settings-language-copy"><b><?= e(__('Ukrainian')) ?></b><small>Ukrainian</small></span>
+              <?php if ($uiLang === 'uk'): ?><span class="settings-language-check" aria-label="<?= e(__('Selected')) ?>">✓</span><?php endif; ?>
+            </a>
+            <a class="settings-language<?= $uiLang === 'ru' ? ' active' : '' ?>" href="<?= e(lang_url('ru')) ?>">
+              <span class="settings-language-code">RU</span><span class="settings-language-copy"><b><?= e(__('Russian')) ?></b><small>Russian</small></span>
+              <?php if ($uiLang === 'ru'): ?><span class="settings-language-check" aria-label="<?= e(__('Selected')) ?>">✓</span><?php endif; ?>
+            </a>
+          </div>
+        </section>
+
+        <form method="post" action="<?= e(base_url('/settings/currency')) ?>" class="form">
         <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
 
-        <div class="card">
+        <section class="card settings-section" id="rate-source">
             <h2><?= e(__('Rate source')) ?></h2>
+            <div class="settings-section-head">
+              <span class="settings-icon" aria-hidden="true">↗</span>
+              <div><strong><?= e(__('Rate source')) ?></strong><p><?= e(__('Rate source subtitle')) ?></p></div>
+            </div>
             <div class="grid-2">
                 <label><?= e(__('Source')) ?>
                     <select name="source">
@@ -25,7 +56,7 @@
                     <input type="text" name="extra_markup" value="<?= e($extraMarkup) ?>" placeholder="0">
                 </label>
             </div>
-            <label class="check-inline">
+            <label class="check-inline settings-check-row">
                 <input type="checkbox" name="auto_update" value="1" <?= $autoUpdate?'checked':'' ?>>
                 <?= e(__('Auto refresh every hour')) ?>
             </label>
@@ -35,10 +66,14 @@
                     · <?= e(__('Last sync')) ?>: <span class="mono"><?= e($lastSync) ?></span>
                 <?php endif; ?>
             </div>
-        </div>
+        </section>
 
-        <div class="card">
+        <section class="card settings-section" id="export-currencies">
             <h2><?= e(__('Export currency')) ?></h2>
+            <div class="settings-section-head">
+              <span class="settings-icon" aria-hidden="true">◉</span>
+              <div><strong><?= e(__('Export currency')) ?></strong><p><?= e(__('Export currencies subtitle')) ?></p></div>
+            </div>
             <p class="help-text"><?= e(__('Currency export help')) ?></p>
             <div class="table-wrap">
             <table class="table">
@@ -65,11 +100,14 @@
                 </tbody>
             </table>
             </div>
-        </div>
+        </section>
 
-        <div class="form-row">
+        <div class="form-row settings-form-actions">
             <button class="btn btn-primary" type="submit"><?= e(__('Save')) ?></button>
             <button class="btn" type="submit" name="refresh" value="1"><?= e(__('Sync now')) ?> ↻</button>
+            <span class="settings-save-hint"><?= e(__('Language changes immediately')) ?></span>
         </div>
-    </form>
+        </form>
+      </div>
+    </div>
 </div>
