@@ -307,25 +307,67 @@ final class XmlImporter
     public function persist(int $supplierId): array
     {
         return DB::tx(function () use ($supplierId) {
-            DB::q('DELETE FROM categories WHERE supplier_id = :s', ['s' => $supplierId]);
-            // Mark the previous supplier catalogue before upserting. Keep availability untouched
-            // until existing rows are read so feeds that omit stock do not erase known values.
-            DB::q('UPDATE products SET is_deleted = 1 WHERE supplier_id = :s', ['s' => $supplierId]);
+            $products = $this->result['products'];
+            $categories = $this->result['categories'];
 
-            foreach ($this->result['categories'] as $c) {
-                DB::insert('categories', [
-                    'supplier_id'        => $supplierId,
-                    'external_id'        => (string)$c['id'],
-                    'parent_external_id' => (string)($c['parentID'] ?? '0'),
-                    'name'               => mb_substr((string)$c['name'], 0, 255),
+            // Index the current supplier catalogue once. The old import path issued one
+            // SELECT per incoming product, which made large feeds needlessly slow.
+            $existingByExternalId = [];
+            foreach (DB::fetchAll(
+                'SELECT id, external_id, is_deleted, merged_into_id, is_edited, params_edited, category_external_id, article, vendor, url, video, description, price, old_price, discount_percent, price_rrc_uah, currency, quantity, balance, available, image FROM products WHERE supplier_id = :s',
+                ['s' => $supplierId]
+            ) as $row) {
+                $existingByExternalId[mb_strtolower((string)$row['external_id'], 'UTF-8')] = $row;
+            }
+
+            // Record incoming IDs in batches, then archive only products omitted from
+            // the new feed instead of marking every product deleted and restoring it.
+            DB::q('DROP TEMPORARY TABLE IF EXISTS tmp_supplier_import_ids');
+            DB::q('CREATE TEMPORARY TABLE tmp_supplier_import_ids (external_id VARCHAR(191) NOT NULL PRIMARY KEY) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+            foreach (array_chunk($products, 500) as $chunk) {
+                $ids = [];
+                foreach ($chunk as $product) $ids[] = trim((string)($product['id'] ?? ''));
+                $ids = array_values(array_unique(array_filter($ids, static fn($id) => $id !== '')));
+                if (!$ids) continue;
+                $values = implode(',', array_fill(0, count($ids), '(?)'));
+                DB::q('INSERT IGNORE INTO tmp_supplier_import_ids (external_id) VALUES ' . $values, $ids);
+            }
+
+            DB::q('DELETE FROM categories WHERE supplier_id = :s', ['s' => $supplierId]);
+
+            $categoryInsert = DB::pdo()->prepare('INSERT INTO categories (supplier_id, external_id, parent_external_id, name) VALUES (?, ?, ?, ?)');
+
+            foreach ($categories as $c) {
+                $categoryInsert->execute([
+                    $supplierId,
+                    (string)$c['id'],
+                    (string)($c['parentID'] ?? '0'),
+                    mb_substr((string)$c['name'], 0, 255),
                 ]);
             }
 
-            foreach ($this->result['products'] as $p) {
-                $existing = DB::fetch(
-                    'SELECT id, is_deleted, merged_into_id, is_edited, params_edited, category_external_id, article, vendor, url, video, description, price, old_price, discount_percent, price_rrc_uah, currency, quantity, balance, available, image FROM products WHERE supplier_id = :s AND external_id = :e',
-                    ['s' => $supplierId, 'e' => (string)$p['id']]
-                );
+            $insertFields = ['supplier_id','external_id','category_external_id','available','price','old_price','discount_percent','price_rrc_uah','currency','balance','quantity','image','is_deleted','name','article','vendor','url','video','description'];
+            $quotedFields = implode(',', array_map(static fn($field) => '`' . $field . '`', $insertFields));
+            $insertValues = implode(',', array_fill(0, count($insertFields), '?'));
+            $productInsert = DB::pdo()->prepare('INSERT INTO products (' . $quotedFields . ') VALUES (' . $insertValues . ')');
+
+            $baseFields = ['supplier_id','external_id','category_external_id','available','price','old_price','discount_percent','price_rrc_uah','currency','balance','quantity','image','is_deleted'];
+            $baseSets = implode(',', array_map(static fn($field) => '`' . $field . '`=?', $baseFields));
+            $productUpdateBase = DB::pdo()->prepare('UPDATE products SET ' . $baseSets . ' WHERE id=?');
+
+            $allUpdateFields = array_merge($baseFields, ['name','article','vendor','url','video','description']);
+            $allSets = implode(',', array_map(static fn($field) => '`' . $field . '`=?', $allUpdateFields));
+            $productUpdateAll = DB::pdo()->prepare('UPDATE products SET ' . $allSets . ' WHERE id=?');
+
+            $imageDelete = DB::pdo()->prepare('DELETE FROM product_images WHERE product_id=?');
+            $imageInsert = DB::pdo()->prepare('INSERT INTO product_images (product_id,url,sort) VALUES (?,?,?)');
+            $paramDelete = DB::pdo()->prepare('DELETE FROM product_params WHERE product_id=?');
+            $paramInsert = DB::pdo()->prepare('INSERT INTO product_params (product_id,name,value,sort) VALUES (?,?,?,?)');
+            $historyInsert = DB::pdo()->prepare('INSERT INTO product_history (product_id,supplier_id,field,old_value,new_value,source) VALUES (?,?,?,?,?,?)');
+
+            foreach ($products as $p) {
+                $identity = mb_strtolower((string)$p['id'], 'UTF-8');
+                $existing = $existingByExternalId[$identity] ?? null;
                 // Keep manually merged supplier rows archived when the same ID reappears in a feed.
                 if ($existing && !empty($existing['merged_into_id'])) continue;
 
@@ -372,47 +414,49 @@ final class XmlImporter
                         if (trim((string)($p[$field]??''))==='') $editable[$field]=$existing[$field];
                     }
                     if ((int)$existing['is_edited'] !== 1) $data += $editable;
-                    $this->recordHistory($pid, $supplierId, $existing, $data);
-                    DB::update('products', $data, 'id = :id', ['id' => $pid]);
+                    $this->recordHistory($pid, $supplierId, $existing, $data, $historyInsert);
+                    if ((int)$existing['is_edited'] !== 1) {
+                        $productUpdateAll->execute(array_merge(array_values($data), [$pid]));
+                    } else {
+                        $productUpdateBase->execute(array_merge(array_values(array_intersect_key($data, array_flip($baseFields))), [$pid]));
+                    }
                 } else {
-                    $pid = (int)DB::insert('products', $base + $editable);
+                    $insertData = $base + $editable;
+                    $productInsert->execute(array_values($insertData));
+                    $pid = (int)DB::pdo()->lastInsertId();
                     WebhookService::dispatch('product.created', ['product_id' => $pid, 'supplier_id' => $supplierId]);
                 }
 
                 if (!$existing || !empty($p['_image_present'])) {
-                    DB::q('DELETE FROM product_images WHERE product_id = :i', ['i' => $pid]);
+                    if ($existing) $imageDelete->execute([$pid]);
                     $sort = 0;
                     foreach ($p['images'] as $u) {
-                        DB::insert('product_images', [
-                            'product_id' => $pid,
-                            'url'        => mb_substr((string)$u, 0, 1000),
-                            'sort'       => $sort++,
-                        ]);
+                        $imageInsert->execute([$pid, mb_substr((string)$u, 0, 1000), $sort++]);
                     }
                 }
                 if (!$existing || (!empty($p['_params_present']) && empty($existing['params_edited']))) {
-                DB::q('DELETE FROM product_params WHERE product_id = :i', ['i' => $pid]);
-                $sort = 0;
-                foreach ($p['params'] as $pr) {
-                    if (!isset($pr['name']) || $pr['name'] === '') continue;
-                    DB::insert('product_params', [
-                        'product_id' => $pid,
-                        'name'       => mb_substr((string)$pr['name'], 0, 191),
-                        'value'      => (string)($pr['value'] ?? ''),
-                        'sort'       => $sort++,
-                    ]);
-                }
+                    if ($existing) $paramDelete->execute([$pid]);
+                    $sort = 0;
+                    foreach ($p['params'] as $pr) {
+                        if (!isset($pr['name']) || $pr['name'] === '') continue;
+                        $paramInsert->execute([$pid, mb_substr((string)$pr['name'], 0, 191), (string)($pr['value'] ?? ''), $sort++]);
+                    }
                 }
             }
 
             // Products absent from this complete feed remain archived and unavailable.
-            DB::q('UPDATE products SET available = 0 WHERE supplier_id = :s AND is_deleted = 1', ['s' => $supplierId]);
+            DB::q(
+                'UPDATE products p LEFT JOIN tmp_supplier_import_ids incoming ON incoming.external_id=p.external_id
+                    SET p.is_deleted=1,p.available=0
+                  WHERE p.supplier_id=:s AND incoming.external_id IS NULL',
+                ['s' => $supplierId]
+            );
 
             DB::q(
                 'UPDATE suppliers SET products_count = :p, categories_count = :c, format = :f WHERE id = :id',
                 [
-                    'p'  => count($this->result['products']),
-                    'c'  => count($this->result['categories']),
+                    'p'  => count($products),
+                    'c'  => count($categories),
                     'f'  => $this->result['format'],
                     'id' => $supplierId,
                 ]
@@ -428,25 +472,25 @@ final class XmlImporter
             DB::q('DELETE FROM inventory_snapshots WHERE snapshot_date<DATE_SUB(CURDATE(),INTERVAL 90 DAY)');
 
             return [
-                'products'   => count($this->result['products']),
-                'categories' => count($this->result['categories']),
+                'products'   => count($products),
+                'categories' => count($categories),
             ];
         });
     }
-    private function recordHistory(int $productId, int $supplierId, array $old, array $new): void
+    private function recordHistory(int $productId, int $supplierId, array $old, array $new, \PDOStatement $historyInsert): void
     {
         foreach (['price', 'old_price', 'quantity', 'balance', 'available'] as $field) {
             if (!array_key_exists($field, $new)) continue;
             $ov = $old[$field] ?? null;
             $nv = $new[$field] ?? null;
             if ((string)$ov === (string)$nv) continue;
-            DB::insert('product_history', [
-                'product_id' => $productId,
-                'supplier_id' => $supplierId,
-                'field' => $field,
-                'old_value' => $ov === null ? null : mb_substr((string)$ov, 0, 255),
-                'new_value' => $nv === null ? null : mb_substr((string)$nv, 0, 255),
-                'source' => 'import',
+            $historyInsert->execute([
+                $productId,
+                $supplierId,
+                $field,
+                $ov === null ? null : mb_substr((string)$ov, 0, 255),
+                $nv === null ? null : mb_substr((string)$nv, 0, 255),
+                'import',
             ]);
             $event = in_array($field, ['price', 'old_price'], true) ? 'price.changed' : 'stock.changed';
             WebhookService::dispatch($event, ['product_id' => $productId, 'supplier_id' => $supplierId, 'field' => $field, 'old' => $ov, 'new' => $nv]);

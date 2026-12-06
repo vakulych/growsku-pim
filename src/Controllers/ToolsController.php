@@ -255,6 +255,7 @@ final class ToolsController
             'secret'=>trim((string)($_POST['secret'] ?? '')) ?: null,
             'is_active'=>!empty($_POST['is_active']) ? 1 : 0,
         ]);
+        \App\WebhookService::resetActiveHooksCache();
         \App\AuditLogger::log('webhook_create', 'webhook'); flash('notice','Webhook сохранён'); redirect('/webhooks');
     }
 
@@ -270,6 +271,7 @@ final class ToolsController
     {
         csrf_check(); Auth::requireAdmin(); $id=(int)$args['id'];
         DB::q('DELETE FROM webhooks WHERE id=:i', ['i'=>$id]);
+        \App\WebhookService::resetActiveHooksCache();
         \App\AuditLogger::log('webhook_delete', 'webhook', $id); flash('notice','Webhook удалён'); redirect('/webhooks');
     }
 

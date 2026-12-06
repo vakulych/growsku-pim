@@ -8,12 +8,26 @@ final class WebhookService
     private const MAX_ATTEMPTS = 8;
     private const RETRY_MINUTES = [1, 5, 15, 60, 240, 720, 1440, 1440];
     private const RESPONSE_LIMIT = 65536;
+    private static ?array $activeHooksCache = null;
+    private static int $activeHooksLoadedAt = 0;
+
+    public static function resetActiveHooksCache(): void
+    {
+        self::$activeHooksCache = null;
+        self::$activeHooksLoadedAt = 0;
+    }
 
     /** Persist each matching event before attempting delivery so a process exit cannot lose it. */
     public static function dispatch(string $event, array $payload): void
     {
         try {
-            $hooks = DB::fetchAll('SELECT * FROM webhooks WHERE is_active = 1');
+            // Product imports can dispatch thousands of events. Refresh this tiny
+            // configuration list occasionally instead of querying it for every event.
+            if (self::$activeHooksCache === null || time() - self::$activeHooksLoadedAt >= 30) {
+                self::$activeHooksCache = DB::fetchAll('SELECT * FROM webhooks WHERE is_active = 1');
+                self::$activeHooksLoadedAt = time();
+            }
+            $hooks = self::$activeHooksCache;
             foreach ($hooks as $hook) {
                 try {
                     $events = array_filter(array_map('trim', explode(',', (string)$hook['events'])));
