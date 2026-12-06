@@ -509,6 +509,8 @@ final class ApiExportService
      */
     private static function send(array $dest, array $body): array
     {
+        $native = MarketplaceConnectorService::send($dest, $body);
+        if ($native !== null) return $native;
         $json = json_encode($body, self::JSON_FLAGS);
         $timeout = max(3, min(120, (int)($dest['timeout_sec'] ?? 15)));
         $t0 = microtime(true);

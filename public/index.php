@@ -44,6 +44,8 @@ require $root . '/src/Controllers/PricingController.php';
 require $root . '/src/Controllers/ApiController.php';
 require $root . '/src/Controllers/ToolsController.php';
 require $root . '/src/Controllers/ApiExportController.php';
+require $root . '/src/MarketplaceConnectorService.php';
+App\MarketplaceConnectorService::configure((string)($config['app_secret'] ?? ''));
 require $root . '/src/Controllers/ProfileController.php';
 require $root . '/src/TranslationService.php';
 require $root . '/src/MenuPreferences.php';

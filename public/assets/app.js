@@ -126,12 +126,29 @@
 
     /* add / edit form */
     const card = $('#ae-form-card'), form = $('#ae-form');
+    $('#ae-secret').dataset.defaultPlaceholder = form.querySelector('[name=secret]').getAttribute('placeholder');
     const setMode = (edit) => {
       $$('.ae-edit-only', form).forEach(x => { x.hidden = !edit; });
       $$('.ae-create-only', form).forEach(x => { x.style.display = edit ? 'none' : ''; });
       $('#ae-form-title').textContent = edit ? i18n.edit : i18n.new;
       $('#ae-submit').textContent = edit ? i18n.save : i18n.saveNew;
     };
+    function syncConnectorFields(){
+      const type = form.elements.connector_type.value;
+      const mapping = form.elements.marketplace;
+      if (type !== 'generic' && (!mapping.value || mapping.value === 'generic')) mapping.value = type;
+      const mode = form.elements.payload_mode;
+      if (mode) { mode.disabled = type !== 'generic'; if (type !== 'generic') mode.value = 'full'; }
+      const token = $('#ae-token'), secret = $('#ae-secret');
+      token.placeholder = type === 'horoshop' ? 'API login' : (type === 'woocommerce' ? 'Consumer Key' : (type === 'prom' ? 'Prom company API token' : 'Bearer xxxxx'));
+      secret.placeholder = type === 'horoshop' ? 'API password' : (type === 'woocommerce' ? 'Consumer Secret' : secret.dataset.defaultPlaceholder);
+      secret.closest('label').hidden = type === 'prom';
+      const clearSecret = form.querySelector('[name=clear_secret]');
+      if (clearSecret) clearSecret.closest('label').hidden = type === 'prom';
+      const url = form.elements.url;
+      if (type === 'prom') { url.value = 'https://my.prom.ua/api/v1'; url.readOnly = true; secret.value = ''; }
+      else { if (url.value === 'https://my.prom.ua/api/v1') url.value = ''; url.readOnly = false; }
+    }
     function openForm(dest){
       form.reset();
       form.action = dest ? dest.action : form.dataset.createAction;
@@ -139,11 +156,12 @@
       const tokenInput = $('#ae-token'), secretInput = $('#ae-secret');
       tokenInput.placeholder = 'Bearer xxxxx'; secretInput.placeholder = form.querySelector('[name=secret]').getAttribute('placeholder');
       if (dest) {
-        ['name','url','auth_header','supplier_id','marketplace','payload_mode','timeout_sec','delay_ms','max_per_run'].forEach(k => { const el = form.elements[k]; if (el) el.value = dest[k] ?? ''; });
+        ['name','url','auth_header','supplier_id','marketplace','connector_type','payload_mode','timeout_sec','delay_ms','max_per_run'].forEach(k => { const el = form.elements[k]; if (el) el.value = dest[k] ?? ''; });
         ['available_only','include_wholesale','send_removed'].forEach(k => { form.elements[k].checked = !!dest[k]; });
         if (dest.has_token) tokenInput.placeholder = i18n.tokenKept;
         if (dest.has_secret) secretInput.placeholder = i18n.tokenKept;
       }
+      syncConnectorFields();
       card.hidden = false;
       card.scrollIntoView({ behavior:'smooth', block:'start' });
       setTimeout(() => form.elements.name.focus(), 250);
@@ -161,6 +179,7 @@
     });
     $('#ae-cancel').addEventListener('click', closeForm);
     $('#ae-form-close').addEventListener('click', closeForm);
+    form.elements.connector_type.addEventListener('change', syncConnectorFields);
     $('#ae-gen-secret').addEventListener('click', () => {
       const a = new Uint8Array(24); crypto.getRandomValues(a);
       $('#ae-secret').value = Array.from(a, b => b.toString(16).padStart(2, '0')).join('');

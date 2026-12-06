@@ -16,7 +16,10 @@ require $root . '/src/helpers.php';
 require $root . '/src/DB.php';
 require $root . '/src/Installer.php';
 require $root . '/src/ApiExportService.php';
+require $root . '/src/MarketplaceConnectorService.php';
 require $root . '/src/WebhookService.php';
+
+\App\MarketplaceConnectorService::configure((string)($config['app_secret'] ?? ''));
 
 \App\DB::init($config['db']);
 if (!empty($config['auto_install'])) \App\Installer::run($config);

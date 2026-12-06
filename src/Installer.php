@@ -657,6 +657,7 @@ SQL;
             ['products', 'merged_into_id',     "ALTER TABLE `products` ADD COLUMN `merged_into_id` INT UNSIGNED NULL AFTER `is_deleted`"],
             ['api_destinations', 'payload_mode', "ALTER TABLE `api_destinations` ADD COLUMN `payload_mode` VARCHAR(8) NOT NULL DEFAULT 'diff' AFTER `available_only`"],
             ['api_destinations', 'marketplace', "ALTER TABLE `api_destinations` ADD COLUMN `marketplace` VARCHAR(40) NOT NULL DEFAULT 'generic' AFTER `supplier_id`"],
+            ['api_destinations', 'connector_type', "ALTER TABLE `api_destinations` ADD COLUMN `connector_type` VARCHAR(24) NOT NULL DEFAULT 'generic' AFTER `marketplace`"],
             ['api_destinations', 'include_wholesale', "ALTER TABLE `api_destinations` ADD COLUMN `include_wholesale` TINYINT(1) NOT NULL DEFAULT 0 AFTER `payload_mode`"],
             ['api_destinations', 'send_removed', "ALTER TABLE `api_destinations` ADD COLUMN `send_removed` TINYINT(1) NOT NULL DEFAULT 1 AFTER `include_wholesale`"],
             ['api_destinations', 'secret', "ALTER TABLE `api_destinations` ADD COLUMN `secret` VARCHAR(191) NULL AFTER `auth_token`"],
@@ -688,6 +689,12 @@ SQL;
             if (!self::columnExists($table, $column)) {
                 DB::pdo()->exec($sql);
                 if ($table==='products' && $column==='params_edited') DB::q('UPDATE products SET params_edited=1 WHERE is_edited=1');
+            }
+        }
+        foreach (['auth_token'=>1600, 'secret'=>1200] as $credentialColumn=>$maxLength) {
+            $columnType = DB::fetch('SELECT COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME="api_destinations" AND COLUMN_NAME=:c', ['c'=>$credentialColumn]);
+            if ($columnType && preg_match('/varchar\\((\\d+)\\)/i', (string)$columnType['COLUMN_TYPE'], $m) && (int)$m[1] < $maxLength) {
+                DB::pdo()->exec('ALTER TABLE `api_destinations` MODIFY `' . $credentialColumn . '` VARCHAR(' . $maxLength . ') NULL');
             }
         }
         $syncStatus = DB::fetch('SELECT COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME="sync_logs" AND COLUMN_NAME="status"');

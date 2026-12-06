@@ -117,11 +117,12 @@ final class ApiExportController
         if (!ApiExportService::lockDestination($id)) { flash('error', __('ae_flash_already_running')); redirect('/api-export'); }
         try {
             $endpointChanged = rtrim((string)$current['url'], '/') !== rtrim((string)$data['url'], '/');
-            DB::tx(function() use ($data,$id,$endpointChanged) {
+            $connectorChanged = (string)($current['connector_type'] ?? 'generic') !== (string)$data['connector_type'];
+            DB::tx(function() use ($data,$id,$endpointChanged,$connectorChanged) {
                 DB::update('api_destinations', $data, 'id = :id', ['id' => $id]);
-                if ($endpointChanged) ApiExportService::resetDestination($id);
+                if ($endpointChanged || $connectorChanged) ApiExportService::resetDestination($id);
             });
-            AuditLogger::log('api_destination_update', 'api_destination', $id, ['endpoint_changed'=>$endpointChanged]);
+            AuditLogger::log('api_destination_update', 'api_destination', $id, ['endpoint_changed'=>$endpointChanged,'connector_changed'=>$connectorChanged]);
         } finally { ApiExportService::unlockDestination($id); }
         flash('notice', sprintf(__('ae_flash_saved'), $data['name']) . ($endpointChanged ? ' · ' . __('ae_flash_endpoint_changed') : ''));
         redirect('/api-export');
@@ -133,25 +134,48 @@ final class ApiExportController
         $url = trim((string)($_POST['url'] ?? ''));
         if (!preg_match('#^https?://[^\s]+$#i', $url)) return [[], __('ae_err_url')];
 
+        $connector = (string)($_POST['connector_type'] ?? 'generic');
+        if (!in_array($connector, ['generic','horoshop','woocommerce','prom'], true)) return [[], 'Unknown connector type'];
+        if ($connector === 'prom') $url = 'https://my.prom.ua/api/v1';
+
         $header = trim((string)($_POST['auth_header'] ?? '')) ?: 'Authorization';
         if (!preg_match('/^[A-Za-z0-9\-]{1,100}$/', $header)) return [[], __('ae_err_header')];
 
         $token = trim((string)($_POST['auth_token'] ?? ''));
         $secret = trim((string)($_POST['secret'] ?? ''));
-        if ($current) {   // empty field on edit = keep what is stored; "clear" checkbox removes it
-            if ($token === '' && empty($_POST['clear_token'])) $token = (string)($current['auth_token'] ?? '');
-            if ($secret === '' && empty($_POST['clear_secret'])) $secret = (string)($current['secret'] ?? '');
+        try {
+            if ($current) {   // empty field on edit = keep what is stored; "clear" checkbox removes it
+                $sameConnector = (string)($current['connector_type'] ?? 'generic') === $connector;
+                if ($sameConnector && $token === '' && empty($_POST['clear_token'])) $token = MarketplaceConnectorService::unseal((string)($current['auth_token'] ?? ''));
+                if ($sameConnector && $secret === '' && empty($_POST['clear_secret'])) $secret = MarketplaceConnectorService::unseal((string)($current['secret'] ?? ''));
+            }
+        } catch (\Throwable $e) { return [[], $e->getMessage()]; }
+
+        if ($connector !== 'generic') {
+            $parts = parse_url($url);
+            if (strtolower((string)($parts['scheme'] ?? '')) !== 'https') return [[], 'Native store connectors require an HTTPS store URL'];
+            if ($connector === 'prom') $secret = '';
+            if (trim($token) === '' || ($connector !== 'prom' && trim($secret) === '')) return [[], $connector === 'prom' ? 'Enter the Prom company API token' : 'Enter both credential fields for the selected connector'];
+            if (mb_strlen($token) > 800 || mb_strlen($secret) > 600) return [[], 'Marketplace credentials exceed the safe storage size'];
         }
 
-        $mode = ($_POST['payload_mode'] ?? 'diff') === 'full' ? 'full' : 'diff';
+        if ($connector !== 'generic') {
+            try {
+                $token = $token !== '' ? MarketplaceConnectorService::seal($token) : '';
+                $secret = $secret !== '' ? MarketplaceConnectorService::seal($secret) : '';
+            } catch (\Throwable $e) { return [[], $e->getMessage()]; }
+        }
+
+        $mode = $connector !== 'generic' ? 'full' : (($_POST['payload_mode'] ?? 'diff') === 'full' ? 'full' : 'diff');
         $data = [
             'name'              => mb_substr(trim((string)($_POST['name'] ?? '')) ?: 'Engine', 0, 160),
             'url'               => mb_substr($url, 0, 1000),
             'auth_header'       => $header,
-            'auth_token'        => $token !== '' ? mb_substr($token, 0, 500) : null,
-            'secret'            => $secret !== '' ? mb_substr($secret, 0, 191) : null,
+            'auth_token'        => $token !== '' ? ($connector === 'generic' ? mb_substr($token, 0, 500) : $token) : null,
+            'secret'            => $secret !== '' ? ($connector === 'generic' ? mb_substr($secret, 0, 191) : $secret) : null,
             'supplier_id'       => (int)($_POST['supplier_id'] ?? 0) ?: null,
-            'marketplace'       => mb_substr(trim((string)($_POST['marketplace'] ?? 'generic')) ?: 'generic', 0, 40),
+            'marketplace'       => mb_substr(trim((string)($_POST['marketplace'] ?? 'generic')) ?: ($connector === 'generic' ? 'generic' : $connector), 0, 40),
+            'connector_type'    => $connector,
             'available_only'    => !empty($_POST['available_only']) ? 1 : 0,
             'payload_mode'      => $mode,
             'include_wholesale' => !empty($_POST['include_wholesale']) ? 1 : 0,

@@ -72,7 +72,17 @@ $jsonFlags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_APOS | J
           <h4><?= e(__('ae_fs_basic')) ?></h4>
           <div class="grid-2">
             <label><?= e(__('ae_f_name')) ?><input type="text" name="name" placeholder="<?= e(__('ae_f_name_ph')) ?>" required></label>
-            <label><?= e(__('ae_f_url')) ?><input type="text" name="url" placeholder="https://example.com/api/products" required></label>
+            <label><?= e(__('ae_f_url')) ?><input type="url" name="url" placeholder="https://your-store.example" required></label>
+            <label>Тип інтеграції
+              <select name="connector_type">
+                <option value="generic">GrowSKU API / власний endpoint</option>
+                <option value="horoshop">Хорошоп</option>
+                <option value="woocommerce">WooCommerce</option>
+                <option value="prom">Prom.ua (потрібен токен компанії; доступ може бути beta)</option>
+                <option value="" disabled>ALLO — у публічному API немає методів каталогу</option>
+              </select>
+              <small class="ae-help">Prom оновлюється за external_id: назва, опис, ціна й наявність. У відкритій специфікації ALLO є API для замовлень і партнера, але немає редагування каталогу. Rozetka використовує окремий XML/YML-фід.</small>
+            </label>
           </div>
         </div>
 
@@ -80,10 +90,10 @@ $jsonFlags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_APOS | J
           <h4><?= e(__('ae_fs_auth')) ?></h4>
           <div class="grid-2">
             <label><?= e(__('ae_f_header')) ?><input type="text" name="auth_header" value="Authorization"></label>
-            <label><?= e(__('ae_f_token')) ?><input type="text" name="auth_token" id="ae-token" placeholder="Bearer xxxxx" autocomplete="off"></label>
+            <label><?= e(__('ae_f_token')) ?><input type="password" name="auth_token" id="ae-token" placeholder="Bearer xxxxx або API login / Consumer Key" autocomplete="new-password"></label>
           </div>
           <label><?= e(__('ae_f_secret')) ?>
-            <span class="ae-inline"><input type="text" name="secret" id="ae-secret" placeholder="<?= e(__('ae_f_secret_ph')) ?>" autocomplete="off"><button type="button" class="btn" id="ae-gen-secret"><?= e(__('ae_gen')) ?></button></span>
+            <span class="ae-inline"><input type="password" name="secret" id="ae-secret" placeholder="<?= e(__('ae_f_secret_ph')) ?>" autocomplete="new-password"><button type="button" class="btn" id="ae-gen-secret"><?= e(__('ae_gen')) ?></button></span>
             <small class="ae-help"><?= e(__('ae_f_secret_help')) ?></small>
           </label>
           <div class="ae-edit-only" hidden>
@@ -100,7 +110,7 @@ $jsonFlags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_APOS | J
                 <?php foreach ($suppliers as $s): ?><option value="<?= (int)$s['id'] ?>"><?= e($s['name']) ?></option><?php endforeach; ?>
               </select>
             </label>
-            <label><?= e(__('ae_f_marketplace')) ?><input type="text" name="marketplace" value="generic" placeholder="skay.ua"><small class="ae-help"><?= e(__('ae_f_marketplace_help')) ?></small></label>
+            <label><?= e(__('ae_f_marketplace')) ?><input type="text" name="marketplace" value="generic" placeholder="horoshop"><small class="ae-help">Код для зіставлення категорій. Для нових інтеграцій за замовчуванням дорівнює типу конектора.</small></label>
             <label><?= e(__('ae_f_mode')) ?>
               <select name="payload_mode">
                 <option value="diff"><?= e(__('ae_mode_diff')) ?></option>
@@ -154,7 +164,7 @@ $jsonFlags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_APOS | J
         $queued = max(0, $eligible - $synced);
         $failed = (int)$d['failed_count'];
         $edit = [
-            'id' => (int)$d['id'], 'name' => $d['name'], 'url' => $d['url'], 'auth_header' => $d['auth_header'], 'supplier_id' => $d['supplier_id'], 'marketplace' => $d['marketplace'] ?? 'generic',
+            'id' => (int)$d['id'], 'name' => $d['name'], 'url' => $d['url'], 'auth_header' => $d['auth_header'], 'supplier_id' => $d['supplier_id'], 'marketplace' => $d['marketplace'] ?? 'generic', 'connector_type' => $d['connector_type'] ?? 'generic',
             'available_only' => (int)$d['available_only'], 'payload_mode' => $d['payload_mode'], 'include_wholesale' => (int)$d['include_wholesale'],
             'send_removed' => (int)$d['send_removed'], 'timeout_sec' => (int)$d['timeout_sec'], 'delay_ms' => (int)$d['delay_ms'], 'max_per_run' => (int)$d['max_per_run'],
             'has_token' => $d['has_token'], 'has_secret' => $d['has_secret'], 'action' => base_url('/api-export/' . (int)$d['id'] . '/update'),
@@ -205,6 +215,7 @@ $jsonFlags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_APOS | J
 
       <div class="ae-chips">
         <span class="ae-chip"><?= e($d['supplier_name'] ?: __('ae_all_suppliers')) ?></span>
+        <span class="ae-chip"><?= e(match ((string)($d['connector_type'] ?? 'generic')) { 'horoshop'=>'Хорошоп', 'woocommerce'=>'WooCommerce', default=>'GrowSKU API' }) ?></span>
         <?php if ($d['available_only']): ?><span class="ae-chip"><?= e(__('ae_chip_avail')) ?></span><?php endif; ?>
         <span class="ae-chip"><?= e(__($d['payload_mode'] === 'full' ? 'ae_chip_full' : 'ae_chip_diff')) ?></span>
         <?php if ($d['send_removed']): ?><span class="ae-chip"><?= e(__('ae_chip_removed')) ?></span><?php endif; ?>
