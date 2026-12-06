@@ -500,3 +500,8 @@ a.d2-feed-row:hover { background: var(--primary-tint); color: var(--text); text-
   .d2-sup-bar { grid-column: 1 / -1; order: 3; }
   .d2-head h1 { font-size: 20px; }
 }
+.workflow-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px;min-height:18px;font-size:11px;line-height:1.35;color:#73809b}
+.workflow-state{display:inline-flex;align-items:center;border-radius:999px;padding:2px 7px;background:#eef2fa;color:#5e6d8a;font-weight:600}
+.workflow-ready{background:#e7f6ee;color:#187345}
+.workflow-published{background:#eaf0ff;color:#3658dc}
+.workflow-editor{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}

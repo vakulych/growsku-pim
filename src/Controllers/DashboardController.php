@@ -33,6 +33,14 @@ final class DashboardController
         $suppliers = DB::fetchAll('SELECT * FROM suppliers ORDER BY COALESCE(next_sync_at, imported_at) ASC LIMIT 10');
         $stats['overdue'] = $stats['overdue'] ?? 0;   // cache written by an older version has no such key
         $user = Auth::user();
+        $workDay = null;
+        if ($user) {
+            $workDay = DB::fetch("SELECT COALESCE(SUM(a.target_cards),0) AS target_cards,
+                (SELECT COUNT(DISTINCT e.product_id) FROM product_workflow_events e WHERE e.user_id=:uid AND e.event_type='published' AND DATE(e.created_at)=CURDATE()) AS published_cards,
+                (SELECT closed_at FROM team_daily_checkins c WHERE c.user_id=:uid2 AND c.work_date=CURDATE() LIMIT 1) AS closed_at
+                FROM team_daily_assignments a JOIN team_daily_tasks t ON t.id=a.task_id
+                WHERE a.user_id=:uid3 AND t.work_date=CURDATE()", ['uid'=>(int)$user['id'],'uid2'=>(int)$user['id'],'uid3'=>(int)$user['id']]);
+        }
         try {
             $changes = DB::fetchAll("SELECT h.field, h.old_value, h.new_value, h.source, h.created_at, h.product_id, p.name AS product_name
                                      FROM product_history h JOIN products p ON p.id = h.product_id
@@ -44,6 +52,6 @@ final class DashboardController
             try { $activity = DB::fetchAll('SELECT user_login, action, entity_type, entity_id, created_at FROM audit_logs ORDER BY id DESC LIMIT 8'); }
             catch (\Throwable $e) { $activity = []; }
         }
-        echo view('dashboard/index', ['app_name' => $this->config['app_name'], 'user' => $user, 'stats' => $stats, 'syncs' => $syncs, 'suppliers' => $suppliers, 'changes' => $changes, 'activity' => $activity]);
+        echo view('dashboard/index', ['app_name' => $this->config['app_name'], 'user' => $user, 'workDay'=>$workDay, 'stats' => $stats, 'syncs' => $syncs, 'suppliers' => $suppliers, 'changes' => $changes, 'activity' => $activity]);
     }
 }

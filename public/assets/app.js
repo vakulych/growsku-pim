@@ -706,6 +706,14 @@
     }
     const productUrl = (p) => url('/product/' + p.id);
 
+    function workflowMeta(p){
+      const status = ['draft','ready','published'].includes(p.workflow_status) ? p.workflow_status : 'draft';
+      const row = el('div','workflow-meta');
+      row.appendChild(el('span','workflow-state workflow-' + status, tr('Workflow ' + status)));
+      if (p.last_editor) row.appendChild(el('span','workflow-editor', esc(tr('Edited by')) + ' ' + esc(p.last_editor)));
+      return row;
+    }
+
     function renderGrid(list){
       const grid = $('#product-grid'); grid.innerHTML = '';
       const frag = document.createDocumentFragment();
@@ -733,6 +741,7 @@
         info.appendChild(vendorRow);
         const nameEl = el('a','pname', esc(p.name)); nameEl.href = productUrl(p); nameEl.title = p.name || '';
         info.appendChild(nameEl);
+        info.appendChild(workflowMeta(p));
         const meta = el('div','meta');
         meta.innerHTML = `<span class="mono muted">${esc(p.article||'—')}</span>`;
         meta.appendChild(priceBlock(p));
@@ -768,6 +777,7 @@
         const a = el('a', 'pl-name', esc(p.name)); a.href = productUrl(p); a.title = p.name || '';
         tdName.appendChild(a);
         tdName.appendChild(el('div', 'pl-sub mono', esc(p.article || '—')));
+        tdName.appendChild(workflowMeta(p));
 
         const tdBrand = el('td', 'c-brand'); tdBrand.appendChild(vendorEl(p));
 

@@ -153,8 +153,14 @@ final class CatalogController
         $rows  = DB::fetchAll(
             "SELECT p.id, p.external_id, p.name, p.article, p.vendor, p.available,
                     p.price, p.old_price, p.discount_percent, p.currency, p.image, p.category_external_id, p.is_edited,
-                    CASE WHEN p.description IS NULL OR p.description = '' THEN 0 ELSE 1 END AS has_descr
-             FROM effective_products p $whereSql
+                    CASE WHEN p.description IS NULL OR p.description = '' THEN 0 ELSE 1 END AS has_descr,
+                    COALESCE(w.status,'draft') AS workflow_status,
+                    COALESCE(NULLIF(u.full_name,''),NULLIF(CONCAT_WS(' ',u.first_name,u.last_name),''),u.login,
+                      (SELECT al.user_login FROM audit_logs al WHERE al.entity_type='product' AND al.entity_id=CAST(p.id AS CHAR) ORDER BY al.id DESC LIMIT 1)) AS last_editor
+             FROM effective_products p
+             LEFT JOIN product_workflow w ON w.product_id=p.id
+             LEFT JOIN users u ON u.id=w.updated_by
+             $whereSql
              ORDER BY $orderBy
              LIMIT $per OFFSET $offset",
             $params
@@ -196,6 +202,7 @@ final class CatalogController
             ]);
         }
         DB::update('products', [$field => $newVal, 'is_edited' => 1], 'id = :id', ['id' => $id]);
+        if ((string)($p[$field] ?? '') !== (string)$newVal) \App\WorkflowService::markChanged($id, (int)Auth::user()['id'], 'inline_'.$field);
         \App\AuditLogger::log('product_inline_update', 'product', $id, ['field'=>$field]);
         \App\WebhookService::dispatch('product.updated', ['product_id'=>$id, 'field'=>$field]);
         \App\CacheService::forgetPrefix('dashboard');
@@ -209,6 +216,7 @@ final class CatalogController
         $action = (string)($_POST['action'] ?? '');
         $ids    = array_values(array_unique(array_map('intval', (array)($_POST['ids'] ?? []))));
         if (!$ids || !$action) json_response(['ok' => false, 'error' => 'no ids or action'], 400);
+        if (count($ids) > 500) json_response(['ok'=>false,'error'=>'За одну операцию можно изменить не более 500 товаров.'],422);
 
         $ph = [];
         $params = [];
@@ -245,6 +253,9 @@ final class CatalogController
                 break;
             default:
                 json_response(['ok' => false, 'error' => 'unknown action'], 400);
+        }
+        if (in_array($action, ['markup','available','active'], true)) {
+            foreach ($ids as $productId) \App\WorkflowService::markChanged($productId, (int)Auth::user()['id'], 'bulk_'.$action);
         }
         \App\AuditLogger::log('product_bulk', 'products', null, ['action'=>$action, 'count'=>count($ids)]);
         \App\CacheService::forgetPrefix('dashboard');

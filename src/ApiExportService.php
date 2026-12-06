@@ -252,6 +252,8 @@ final class ApiExportService
     public static function runDestination(array $dest, array $opts = []): array
     {
         $trigger = (string)($opts['trigger'] ?? 'cron');
+        $selectedIds = array_values(array_unique(array_filter(array_map('intval',(array)($opts['product_ids'] ?? [])),static fn($id)=>$id>0)));
+        $actorId = max(0,(int)($opts['actor_id'] ?? 0));
         $deadline = microtime(true) + (float)($opts['time_budget'] ?? 240);
         $maxSends = max(1, (int)($opts['max_sends'] ?? ($dest['max_per_run'] ?: 500)));
         $stats = ['sent' => 0, 'skipped' => 0, 'removed' => 0, 'errors' => 0, 'remaining' => 0, 'status' => 'ok', 'message' => ''];
@@ -264,8 +266,8 @@ final class ApiExportService
         $runId = (int)DB::insert('api_export_runs', ['destination_id' => (int)$dest['id'], 'trigger_by' => $trigger, 'status' => 'running']);
         try {
             self::pruneOld();
-            self::scan($dest, $stats, $deadline, $maxSends);
-            if ($stats['status'] === 'ok' && !empty($dest['send_removed'])) {
+            self::scan($dest, $stats, $deadline, $maxSends, $selectedIds, $actorId);
+            if (!$selectedIds && $stats['status'] === 'ok' && !empty($dest['send_removed'])) {
                 self::sendRemovals($dest, $stats, $deadline, $maxSends);
             }
             if ($stats['status'] === 'ok' && $stats['errors'] > 0) $stats['status'] = 'partial';
@@ -289,12 +291,17 @@ final class ApiExportService
     }
 
     /** Walks the whole catalogue (in id order, 200 rows at a time) and delivers what is new / changed. */
-    private static function scan(array $dest, array &$stats, float $deadline, int $maxSends): void
+    private static function scan(array $dest, array &$stats, float $deadline, int $maxSends, array $selectedIds = [], int $actorId = 0): void
     {
         $where = ['p.is_deleted = 0'];
         $params = [];
         if (!empty($dest['available_only'])) $where[] = 'p.available = 1';
         if (!empty($dest['supplier_id']))    { $where[] = 'p.supplier_id = :sid'; $params['sid'] = (int)$dest['supplier_id']; }
+        if ($selectedIds) {
+            $placeholders=[];
+            foreach($selectedIds as $i=>$id){$key='selected_'.$i;$placeholders[]=':'.$key;$params[$key]=$id;}
+            $where[]='p.id IN ('.implode(',',$placeholders).')';
+        }
         $whereSql = implode(' AND ', $where);
 
         $includeWholesale = !empty($dest['include_wholesale']);
@@ -338,6 +345,7 @@ final class ApiExportService
                     if ((int)$state['fail_count'] > 0) {
                         DB::q('UPDATE api_export_state SET fail_count = 0, next_retry_at = NULL, last_error = NULL WHERE destination_id = :d AND product_id = :p', ['d' => (int)$dest['id'], 'p' => $pid]);
                     }
+                    if ($actorId>0 && $selectedIds && class_exists(WorkflowService::class)) WorkflowService::markPublished($pid,(int)$dest['id'],$actorId);
                     $stats['skipped']++;
                     continue;
                 }
@@ -360,6 +368,7 @@ final class ApiExportService
                 if ($res['ok']) {
                     self::saveSynced((int)$dest['id'], $pid, (string)$p['external_id'], $doc, $hash);
                     DB::q('UPDATE products SET export_count = export_count + 1, last_exported_at = NOW() WHERE id = :id', ['id' => $pid]);
+                    if ($actorId>0 && $selectedIds && class_exists(WorkflowService::class)) WorkflowService::markPublished($pid,(int)$dest['id'],$actorId);
                     $stats['sent']++;
                     $endpointFailures = 0;
                 } else {

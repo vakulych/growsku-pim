@@ -29,6 +29,7 @@ require $root . '/src/CacheService.php';
 require $root . '/src/PricingService.php';
 require $root . '/src/WebhookService.php';
 require $root . '/src/ApiExportService.php';
+require $root . '/src/WorkflowService.php';
 require $root . '/src/BackupService.php';
 require $root . '/src/ExcelCatalogService.php';
 require $root . '/src/Controllers/AuthController.php';
@@ -49,6 +50,7 @@ require $root . '/src/MenuPreferences.php';
 require $root . '/src/AttributeAI.php';
 require_once $root . '/src/PreferredOffer.php';
 require $root . '/src/Controllers/AttributeAIController.php';
+require $root . '/src/Controllers/WorkflowController.php';
 
 App\DB::init($config['db']);
 App\Auth::init($config);
@@ -84,6 +86,12 @@ $router->add('GET',  '/api/v1/feed-products', [App\Controllers\ApiController::cl
 $router->group(function($r) {
     $r->add('GET',  '/',                        [App\Controllers\DashboardController::class, 'index']);
     $r->add('GET',  '/dashboard',                [App\Controllers\DashboardController::class, 'index']);
+    $r->add('GET',  '/team-work',                [App\Controllers\WorkflowController::class, 'index']);
+    $r->add('POST', '/team-work/tasks',          [App\Controllers\WorkflowController::class, 'createTask']);
+    $r->add('POST', '/team-work/assign',         [App\Controllers\WorkflowController::class, 'assignTask']);
+    $r->add('POST', '/team-work/close',          [App\Controllers\WorkflowController::class, 'closeDay']);
+    $r->add('POST', '/workflow/ready',           [App\Controllers\WorkflowController::class, 'ready']);
+    $r->add('POST', '/workflow/send',            [App\Controllers\WorkflowController::class, 'send']);
     $r->add('GET',  '/suppliers',               [App\Controllers\SuppliersController::class, 'index']);
     $r->add('POST', '/suppliers/upload',        [App\Controllers\SuppliersController::class, 'upload']);
     $r->add('POST', '/suppliers/{id}/delete',   [App\Controllers\SuppliersController::class, 'delete']);

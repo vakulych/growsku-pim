@@ -116,6 +116,14 @@ $yMax = $niceMax($cMax);
     </div>
   </div>
 
+  <?php if (!empty($workDay)): ?>
+  <a class="card" href="<?= e(base_url('/team-work')) ?>" style="display:flex;align-items:center;justify-content:space-between;gap:16px;margin:16px 0;padding:18px;text-decoration:none;color:inherit">
+    <div><strong><?= e($__t('Мій робочий день','Мой рабочий день')) ?></strong><div class="muted"><?= e($__t('План і прогрес команди','План и прогресс команды')) ?></div></div>
+    <div><b><?= (int)$workDay['published_cards'] ?> / <?= (int)$workDay['target_cards'] ?></b> <?= e($__t('карток','карточек')) ?></div>
+    <span class="pill"><?= !empty($workDay['closed_at']) ? e($__t('День закрито','День закрыт')) : e($__t('День відкритий','День открыт')) ?> →</span>
+  </a>
+  <?php endif; ?>
+
   <!-- Hero + KPI -->
   <div class="d2-top">
     <a class="d2-hero" href="<?= e(base_url('/catalog')) ?>">

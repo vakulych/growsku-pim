@@ -283,12 +283,13 @@ final class ToolsController
     public function reviewDraft(array $args): void
     {
         csrf_check(); Auth::requireAdmin();
-        $id=(int)$args['id']; $approve=(string)($_POST['decision']??'')==='approve'; $productId=0; $finalStatus='rejected';
+        $id=(int)$args['id']; $approve=(string)($_POST['decision']??'')==='approve'; $productId=0; $draftUserId=0; $finalStatus='rejected';
         $allowed=['name','article','supplier_article','manufacturer','vendor','ean13','upc','currency','balance','url','video','short_description','description','tags','meta_title','meta_keywords','meta_description','slug','unit_price_ratio','available_now_text','available_later_text','warehouse','store_id','visibility','condition','price','wholesale_price','old_price','discount_amount','discount_percent','price_rrc_uah','ecotax','width','height','depth','weight','delivery_addcost','tax_id','quantity','min_quantity','discount_from','discount_to','available_date','product_created_at','available','active','online_only','on_sale','available_for_order','action_when_out_of_stock','advanced_stock_management','depends_on_stock','customizable','uploadable_files','text_fields','is_edited'];
-        $found=DB::tx(function() use($id,$approve,$allowed,&$productId,&$finalStatus): bool {
+        $found=DB::tx(function() use($id,$approve,$allowed,&$productId,&$draftUserId,&$finalStatus): bool {
             $draft=DB::fetch("SELECT * FROM product_drafts WHERE id=:id AND status='pending' FOR UPDATE",['id'=>$id]);
             if(!$draft) return false;
             $productId=(int)$draft['product_id'];
+            $draftUserId=(int)($draft['user_id']??0);
             $raw=json_decode((string)$draft['payload'],true);
             $payload=[];
             if(is_array($raw)) foreach($raw as $field=>$value) if(in_array((string)$field,$allowed,true)&&(is_scalar($value)||$value===null)) $payload[(string)$field]=$value;
@@ -303,6 +304,7 @@ final class ToolsController
         if(!$found) { flash('notice',__('Draft not found')); redirect('/drafts'); }
         $feedsOk=true;
         if($finalStatus==='approved') {
+            \App\WorkflowService::markChanged($productId,$draftUserId ?: (int)(Auth::user()['id']??0),'draft_approved');
             try { (new ExportFeedService($this->config))->rebuildForProduct($productId); }
             catch(\Throwable $feedError) { $feedsOk=false; \App\AuditLogger::log('product_feed_refresh_failed','product',$productId,['source'=>'draft_approval','error'=>mb_substr($feedError->getMessage(),0,400)]); }
             \App\WebhookService::dispatch('product.updated',['product_id'=>$productId,'source'=>'draft_approval']);

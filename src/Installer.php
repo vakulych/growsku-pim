@@ -470,6 +470,7 @@ SQL;
         }
 
         self::ensureTeamSchema($config);
+        self::ensureWorkflowSchema();
 
         if (!DB::fetch("SHOW FULL TABLES LIKE 'effective_products'")) {
             require_once __DIR__.'/PreferredOffer.php';
@@ -532,6 +533,56 @@ SQL;
             $pdo->prepare("UPDATE users SET role='owner' WHERE id=? AND role<>'owner'")->execute([(int)$owner]);
             $pdo->prepare('UPDATE organizations SET owner_id=? WHERE id=? AND (owner_id IS NULL OR owner_id<>?)')->execute([(int)$owner, $org, (int)$owner]);
         }
+    }
+
+    private static function ensureWorkflowSchema(): void
+    {
+        $pdo=DB::pdo();
+        $pdo->exec("CREATE TABLE IF NOT EXISTS team_daily_tasks (
+          id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, org_id INT UNSIGNED NOT NULL,
+          work_date DATE NOT NULL, title VARCHAR(190) NOT NULL, target_cards INT UNSIGNED NOT NULL DEFAULT 0,
+          is_team_goal TINYINT(1) NOT NULL DEFAULT 0, created_by INT UNSIGNED NOT NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          INDEX idx_daily_tasks_org_date (org_id,work_date,is_team_goal)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS team_daily_assignments (
+          id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, task_id BIGINT UNSIGNED NOT NULL,
+          user_id INT UNSIGNED NOT NULL, target_cards INT UNSIGNED NOT NULL DEFAULT 0,
+          assigned_by INT UNSIGNED NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE KEY uq_daily_assignment (task_id,user_id), INDEX idx_daily_assignment_user (user_id,task_id),
+          CONSTRAINT fk_daily_assignment_task FOREIGN KEY(task_id) REFERENCES team_daily_tasks(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS team_daily_checkins (
+          id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, org_id INT UNSIGNED NOT NULL,
+          user_id INT UNSIGNED NOT NULL, work_date DATE NOT NULL,
+          closed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE KEY uq_daily_checkin (user_id,work_date), INDEX idx_checkin_org_date (org_id,work_date)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS product_workflow (
+          product_id INT UNSIGNED NOT NULL PRIMARY KEY,
+          status ENUM('draft','ready','published') NOT NULL DEFAULT 'draft', task_id BIGINT UNSIGNED NULL,
+          updated_by INT UNSIGNED NULL, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          ready_by INT UNSIGNED NULL, ready_at DATETIME NULL, published_by INT UNSIGNED NULL,
+          published_at DATETIME NULL, destination_id INT UNSIGNED NULL,
+          INDEX idx_workflow_status (status,updated_at), INDEX idx_workflow_task (task_id,status)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS product_workflow_events (
+          id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, product_id INT UNSIGNED NOT NULL,
+          user_id INT UNSIGNED NOT NULL, task_id BIGINT UNSIGNED NULL, destination_id INT UNSIGNED NULL,
+          event_type VARCHAR(24) NOT NULL, details JSON NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          INDEX idx_workflow_event_user_day (user_id,event_type,created_at),
+          INDEX idx_workflow_event_task (task_id,event_type,created_at),
+          INDEX idx_workflow_event_product (product_id,created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS workflow_update_jobs (
+          id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, org_id INT UNSIGNED NOT NULL,
+          destination_id INT UNSIGNED NOT NULL, requested_by INT UNSIGNED NOT NULL,
+          product_ids JSON NOT NULL, status ENUM('queued','running','complete','partial','error') NOT NULL DEFAULT 'queued',
+          stats JSON NULL, message VARCHAR(500) NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          started_at DATETIME NULL, finished_at DATETIME NULL,
+          INDEX idx_workflow_jobs_org (org_id,created_at), INDEX idx_workflow_jobs_status (status,created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     }
 
     private static function migrateExistingSchema(): void

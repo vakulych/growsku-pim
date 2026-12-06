@@ -125,6 +125,7 @@ final class ProductController
                 'user_id' => Auth::user()['id'] ?? null,
                 'payload' => json_encode($fields, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             ]);
+            \App\WorkflowService::markChanged($id, (int)(Auth::user()['id'] ?? 0), 'draft_saved');
             \App\AuditLogger::log('product_draft_create', 'product', $id, ['fields' => array_keys($fields)]);
             flash('notice', 'Изменения сохранены как черновик и ожидают модерации администратора.');
             redirect('/product/' . $id);
@@ -132,6 +133,7 @@ final class ProductController
 
         $this->recordManualHistory($id, $p, $fields);
         DB::update('products', $fields, 'id = :id', ['id' => $id]);
+        \App\WorkflowService::markChanged($id, (int)(Auth::user()['id'] ?? 0), 'product_update');
         $feedsOk = $this->refreshPublicFeeds($id);
         \App\AuditLogger::log('product_update', 'product', $id, ['fields' => array_keys($fields)]);
         \App\WebhookService::dispatch('product.updated', ['product_id' => $id, 'fields' => array_keys($fields)]);
@@ -157,6 +159,7 @@ final class ProductController
         $ownSupplier=(int)DB::fetch('SELECT supplier_id FROM products WHERE id=:i',['i'=>$id])['supplier_id'];
         (new \App\ExportFeedService($this->config))->rebuildSupplierFeeds($ownSupplier);
         \App\CacheService::forgetPrefix('dashboard');
+        \App\WorkflowService::markChanged($id, (int)(Auth::user()['id'] ?? 0), 'preferred_offer_update');
         \App\AuditLogger::log('preferred_offer_update','product',$id,['offer_id'=>$offer?:null]);
         flash('notice',__('Changes saved')); redirect('/product/'.$id);
     }
@@ -186,6 +189,7 @@ final class ProductController
             DB::q('UPDATE products SET is_edited = 1, params_edited = 1 WHERE id = :i', ['i' => $id]);
         });
         $feedsOk = $this->refreshPublicFeeds($id);
+        \App\WorkflowService::markChanged($id, (int)(Auth::user()['id'] ?? 0), 'product_params_update');
         \App\AuditLogger::log('product_params_update', 'product', $id);
         flash('notice', __('Params updated'));
         if (!$feedsOk) flash('error', __('Public feeds not refreshed'));
@@ -214,6 +218,7 @@ final class ProductController
             DB::q('UPDATE products SET image = :m, is_edited = 1 WHERE id = :i', ['i' => $id, 'm' => $first ?: null]);
         });
         $feedsOk = $this->refreshPublicFeeds($id);
+        \App\WorkflowService::markChanged($id, (int)(Auth::user()['id'] ?? 0), 'product_images_update');
         \App\AuditLogger::log('product_images_update', 'product', $id);
         flash('notice', __('Photos updated'));
         if (!$feedsOk) flash('error', __('Public feeds not refreshed'));
@@ -239,6 +244,7 @@ final class ProductController
             else DB::insert('product_translations', ['product_id' => $id, 'lang' => $lang] + $data);
         }
         $feedsOk = $this->refreshPublicFeeds($id);
+        \App\WorkflowService::markChanged($id, (int)(Auth::user()['id'] ?? 0), 'product_translations_update');
         \App\AuditLogger::log('product_translations_update', 'product', $id);
         flash('notice', __('Translations saved'));
         if (!$feedsOk) flash('error', __('Public feeds not refreshed'));

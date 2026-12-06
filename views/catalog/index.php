@@ -18,7 +18,8 @@
             <span id="selection-count" class="pill"><?= e(__('Selected')) ?>: 0</span>
             <button class="btn btn-sm" id="btn-clear-selection"><?= e(__('Reset')) ?></button>
             <button class="btn btn-sm" id="btn-bulk"><?= e(__('Bulk edit')) ?></button>
-            <a class="btn btn-primary btn-sm" href="<?= e(base_url('/export')) ?>"><?= e(__('Export arrow')) ?></a>
+            <a class="btn btn-sm" href="<?= e(base_url('/team-work')) ?>"><?= e(__('Team workflow')) ?></a>
+            <a class="btn btn-primary btn-sm" href="<?= e(base_url('/team-work')) ?>"><?= e(__('Update to')) ?> →</a>
         </div>
     </div>
 

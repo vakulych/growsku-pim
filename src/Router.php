@@ -68,6 +68,8 @@ final class Router
     private static function permissionFor(string $path, string $method): ?string
     {
         if (preg_match('#^/users(?:/|$)#', $path)) return null;
+        if (str_starts_with($path,'/workflow/send')) return 'export.manage';
+        if (str_starts_with($path,'/workflow') || str_starts_with($path,'/team-work')) return 'catalog.edit';
         if (preg_match('#^/(?:audit|backups|webhooks|api-export|drafts|excel|images/process|features/ai|ai-batch|mappings|duplicates|sync-logs|settings/currency)#', $path)) return null;
         if (preg_match('#^/(?:dashboard)?$#', $path)) return 'dashboard.view';
         if (preg_match('#^/(?:catalog|api/tree|api/products|api/stats)$#', $path)) return 'catalog.view';
