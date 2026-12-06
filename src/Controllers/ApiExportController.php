@@ -114,10 +114,16 @@ final class ApiExportController
 
         [$data, $err] = $this->readForm($current);
         if ($err) { flash('error', $err); redirect('/api-export'); }
-
-        DB::update('api_destinations', $data, 'id = :id', ['id' => $id]);
-        AuditLogger::log('api_destination_update', 'api_destination', $id);
-        flash('notice', sprintf(__('ae_flash_saved'), $data['name']));
+        if (!ApiExportService::lockDestination($id)) { flash('error', __('ae_flash_already_running')); redirect('/api-export'); }
+        try {
+            $endpointChanged = rtrim((string)$current['url'], '/') !== rtrim((string)$data['url'], '/');
+            DB::tx(function() use ($data,$id,$endpointChanged) {
+                DB::update('api_destinations', $data, 'id = :id', ['id' => $id]);
+                if ($endpointChanged) ApiExportService::resetDestination($id);
+            });
+            AuditLogger::log('api_destination_update', 'api_destination', $id, ['endpoint_changed'=>$endpointChanged]);
+        } finally { ApiExportService::unlockDestination($id); }
+        flash('notice', sprintf(__('ae_flash_saved'), $data['name']) . ($endpointChanged ? ' · ' . __('ae_flash_endpoint_changed') : ''));
         redirect('/api-export');
     }
 
@@ -145,6 +151,7 @@ final class ApiExportController
             'auth_token'        => $token !== '' ? mb_substr($token, 0, 500) : null,
             'secret'            => $secret !== '' ? mb_substr($secret, 0, 191) : null,
             'supplier_id'       => (int)($_POST['supplier_id'] ?? 0) ?: null,
+            'marketplace'       => mb_substr(trim((string)($_POST['marketplace'] ?? 'generic')) ?: 'generic', 0, 40),
             'available_only'    => !empty($_POST['available_only']) ? 1 : 0,
             'payload_mode'      => $mode,
             'include_wholesale' => !empty($_POST['include_wholesale']) ? 1 : 0,
@@ -164,13 +171,16 @@ final class ApiExportController
         csrf_check();
         Auth::requireAdmin();
         $id = (int)$args['id'];
-        $d = DB::fetch('SELECT is_active FROM api_destinations WHERE id = :i', ['i' => $id]);
-        if ($d) {
-            $new = $d['is_active'] ? 0 : 1;
-            DB::q('UPDATE api_destinations SET is_active = :a WHERE id = :i', ['a' => $new, 'i' => $id]);
-            AuditLogger::log($new ? 'api_destination_resume' : 'api_destination_pause', 'api_destination', $id);
-            flash('notice', __($new ? 'ae_flash_resumed' : 'ae_flash_paused'));
-        }
+        if (!ApiExportService::lockDestination($id)) { flash('error', __('ae_flash_already_running')); redirect('/api-export'); }
+        try {
+            $d = DB::fetch('SELECT is_active FROM api_destinations WHERE id = :i', ['i' => $id]);
+            if ($d) {
+                $new = $d['is_active'] ? 0 : 1;
+                DB::q('UPDATE api_destinations SET is_active = :a WHERE id = :i', ['a' => $new, 'i' => $id]);
+                AuditLogger::log($new ? 'api_destination_resume' : 'api_destination_pause', 'api_destination', $id);
+                flash('notice', __($new ? 'ae_flash_resumed' : 'ae_flash_paused'));
+            }
+        } finally { ApiExportService::unlockDestination($id); }
         redirect('/api-export');
     }
 
@@ -179,8 +189,11 @@ final class ApiExportController
         csrf_check();
         Auth::requireAdmin();
         $id = (int)$args['id'];
-        DB::q('DELETE FROM api_destinations WHERE id = :i', ['i' => $id]);
-        AuditLogger::log('api_destination_delete', 'api_destination', $id);
+        if (!ApiExportService::lockDestination($id)) { flash('error', __('ae_flash_already_running')); redirect('/api-export'); }
+        try {
+            DB::q('DELETE FROM api_destinations WHERE id = :i', ['i' => $id]);
+            AuditLogger::log('api_destination_delete', 'api_destination', $id);
+        } finally { ApiExportService::unlockDestination($id); }
         flash('notice', __('ae_flash_deleted'));
         redirect('/api-export');
     }
@@ -193,6 +206,7 @@ final class ApiExportController
         $id = (int)$args['id'];
         $dest = DB::fetch('SELECT * FROM api_destinations WHERE id = :i', ['i' => $id]);
         if (!$dest) { flash('error', __('ae_flash_not_found')); redirect('/api-export'); }
+        if (empty($dest['is_active'])) { flash('error', __('ae_flash_paused')); redirect('/api-export'); }
         if (ApiExportService::isRunning($id)) { flash('error', __('ae_flash_already_running')); redirect('/api-export'); }
 
         AuditLogger::log('api_destination_run', 'api_destination', $id);
@@ -215,14 +229,17 @@ final class ApiExportController
         $id = (int)$args['id'];
         $dest = DB::fetch('SELECT * FROM api_destinations WHERE id = :i', ['i' => $id]);
         if (!$dest) { flash('error', __('ae_flash_not_found')); redirect('/api-export'); }
-        if (ApiExportService::isRunning($id)) { flash('error', __('ae_flash_already_running')); redirect('/api-export'); }
-
-        ApiExportService::resetDestination($id);
-        AuditLogger::log('api_destination_resync', 'api_destination', $id);
+        if (!ApiExportService::lockDestination($id)) { flash('error', __('ae_flash_already_running')); redirect('/api-export'); }
+        try {
+            ApiExportService::resetDestination($id);
+            AuditLogger::log('api_destination_resync', 'api_destination', $id);
+        } finally { ApiExportService::unlockDestination($id); }
+        if (empty($dest['is_active'])) { flash('notice', __('ae_flash_resync_reset')); redirect('/api-export'); }
         if ($this->startBackground($id)) {
             flash('notice', __('ae_flash_resync_started'));
         } else {
-            flash('notice', __('ae_flash_resync_reset'));
+            $stats = ApiExportService::runDestination($dest, ['trigger'=>'manual','time_budget'=>20]);
+            flash($stats['status'] === 'ok' || $stats['status'] === 'partial' ? 'notice' : 'error', $this->summary($stats));
         }
         redirect('/api-export');
     }
@@ -233,9 +250,18 @@ final class ApiExportController
         Auth::requireAdmin();
         $id = (int)$args['id'];
         if (DB::fetch('SELECT id FROM api_destinations WHERE id = :i', ['i' => $id])) {
-            $n = ApiExportService::retryFailedNow($id);
-            if (!ApiExportService::isRunning($id)) $this->startBackground($id);
-            flash('notice', sprintf(__('ae_flash_retry'), $n));
+            if (!ApiExportService::lockDestination($id)) { flash('error', __('ae_flash_already_running')); redirect('/api-export'); }
+            try { $n = ApiExportService::retryFailedNow($id); }
+            finally { ApiExportService::unlockDestination($id); }
+            $dest = DB::fetch('SELECT * FROM api_destinations WHERE id = :i', ['i' => $id]);
+            if (!$dest || empty($dest['is_active'])) {
+                flash('notice', sprintf(__('ae_flash_retry'), $n));
+            } elseif ($this->startBackground($id)) {
+                flash('notice', sprintf(__('ae_flash_retry'), $n));
+            } else {
+                $stats = ApiExportService::runDestination($dest, ['trigger'=>'manual','time_budget'=>20]);
+                flash($stats['status'] === 'ok' || $stats['status'] === 'partial' ? 'notice' : 'error', $this->summary($stats));
+            }
         }
         redirect('/api-export');
     }

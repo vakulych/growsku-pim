@@ -28,7 +28,7 @@ if ($cmd === 'create') {
         'INSERT INTO api_tokens (org_id, name, token_hash) VALUES (?, ?, ?)'
     );
     $st->execute([$orgId, $name, hash('sha256', $token)]);
-    echo "Токен для орг #$orgId ("$name"):\n\n  $token\n\nСохрани его — больше он не покажется!\n";
+    echo "Токен для орг #$orgId (\"$name\"):\n\n  $token\n\nСохрани его — больше он не покажется!\n";
 } elseif ($cmd === 'list') {
     $orgId = (int)($args['org'] ?? 0);
     foreach (App\DB::fetchAll('SELECT id, name, is_active, last_used_at, created_at FROM api_tokens WHERE org_id = ?', [$orgId]) as $t) {

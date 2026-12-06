@@ -139,7 +139,7 @@
       const tokenInput = $('#ae-token'), secretInput = $('#ae-secret');
       tokenInput.placeholder = 'Bearer xxxxx'; secretInput.placeholder = form.querySelector('[name=secret]').getAttribute('placeholder');
       if (dest) {
-        ['name','url','auth_header','supplier_id','payload_mode','timeout_sec','delay_ms','max_per_run'].forEach(k => { const el = form.elements[k]; if (el) el.value = dest[k] ?? ''; });
+        ['name','url','auth_header','supplier_id','marketplace','payload_mode','timeout_sec','delay_ms','max_per_run'].forEach(k => { const el = form.elements[k]; if (el) el.value = dest[k] ?? ''; });
         ['available_only','include_wholesale','send_removed'].forEach(k => { form.elements[k].checked = !!dest[k]; });
         if (dest.has_token) tokenInput.placeholder = i18n.tokenKept;
         if (dest.has_secret) secretInput.placeholder = i18n.tokenKept;
@@ -1006,6 +1006,33 @@
 })();
 
 (() => {
+ const btn=document.getElementById('generate-ai-card'); if(!btn)return;
+ const form=document.getElementById('prod-form'),status=document.getElementById('ai-card-status'),preview=document.getElementById('ai-card-preview');
+ const fields=['name','short_description','description','meta_title','meta_description','tags'];
+ const labels={'name':'Name','short_description':'Short description','description':'Description','meta_title':'Meta title','meta_description':'Meta description','tags':'Tags'};
+ const t=k=>(window.APP_I18N||{})[k]||k; let draft=null;
+ btn.addEventListener('click',async()=>{
+  btn.disabled=true;status.textContent=t('AI card working');preview.hidden=true;draft=null;
+  try{
+   const fd=new FormData();fd.set('_csrf',form.querySelector('[name="_csrf"]').value);
+   ['name','short_description','description'].forEach(k=>fd.set(k,form.querySelector('[name="'+k+'"]').value));
+   fd.set('attributes',JSON.stringify([...document.querySelectorAll('#params-list .param-row')].map(row=>({name:row.querySelector('[name="pname[]"]').value,value:row.querySelector('[name="pvalue[]"]').value}))));
+   const response=await fetch(location.pathname.replace(/\/$/,'')+'/ai-card',{method:'POST',body:fd});const data=await response.json();
+   if(!response.ok||!data.ok)throw new Error(data.error||t('AI unavailable'));
+   draft=data.card;const body=preview.querySelector('tbody');body.replaceChildren();
+   fields.forEach(field=>{const tr=document.createElement('tr'),th=document.createElement('th'),td=document.createElement('td');th.textContent=t(labels[field]);td.textContent=draft[field]||'';tr.append(th,td);body.append(tr)});
+   preview.hidden=false;status.textContent=t('AI card ready');
+  }catch(error){status.textContent=error.message||t('AI unavailable')}finally{btn.disabled=false}
+ });
+ document.getElementById('apply-ai-card').addEventListener('click',()=>{
+  if(!draft)return;
+  const overwrite=document.getElementById('ai-card-overwrite').checked;
+  fields.forEach(field=>{const input=form.querySelector('[name="'+field+'"]');if(input&&draft[field]&&(overwrite||!input.value.trim()))input.value=draft[field]});
+  preview.hidden=true;status.textContent=t('AI card applied');draft=null;
+ });
+})();
+
+(() => {
  const btn=document.getElementById('generate-params'); if(!btn)return;
  const status=document.getElementById('ai-params-status'),preview=document.getElementById('ai-params-preview');let rows=[];
  const t=k=>(window.APP_I18N||{})[k]||k;
@@ -1027,4 +1054,47 @@
   rows.forEach(r=>{const key=r.name.trim().toLocaleLowerCase();if(names.has(key))return;names.add(key);document.getElementById('add-param').click();const row=document.getElementById('params-list').lastElementChild;row.querySelector('[name="pname[]"]').value=r.name;row.querySelector('[name="pvalue[]"]').value=r.value;});
   preview.hidden=true;status.textContent=t('AI applied');
  };
+})();
+
+(() => {
+ const search=document.getElementById('mapping-search'); if(!search)return;
+ const rows=[...document.querySelectorAll('[data-mapping-row]')],counter=document.getElementById('mapping-visible-count'),empty=document.getElementById('mapping-no-results');
+ const update=()=>{
+  const query=search.value.trim().toLocaleLowerCase();let visible=0;
+  rows.forEach(row=>{const match=!query||row.textContent.toLocaleLowerCase().includes(query);row.hidden=!match;if(match)visible++});
+  if(counter)counter.textContent=((window.APP_I18N||{})['Mapping visible count']||'Показано %d из %d').replace('%d',String(visible)).replace('%d',String(rows.length));
+  if(empty)empty.hidden=visible>0;
+ };
+ search.addEventListener('input',update);update();
+})();
+
+(() => {
+ const form=document.getElementById('ai-batch-form'); if(!form)return;
+ const t=k=>(window.APP_I18N||{})[k]||k, checks=[...form.querySelectorAll('[name="product_ids[]"]')];
+ const start=document.getElementById('ai-batch-start'),stop=document.getElementById('ai-batch-stop'),select=document.getElementById('ai-batch-select'),progress=document.getElementById('ai-batch-progress');
+ let cancelled=false;
+ select?.addEventListener('click',()=>{const all=checks.every(c=>c.checked);checks.forEach(c=>c.checked=!all)});
+ stop?.addEventListener('click',()=>{cancelled=true;stop.disabled=true;progress.textContent=t('AI batch stopping')});
+ form.addEventListener('submit',async event=>{
+  event.preventDefault(); const selected=checks.filter(c=>c.checked);
+  if(!selected.length){progress.textContent=t('AI batch select first');return}
+  if(selected.length>20){progress.textContent=t('AI batch max products');return}
+  cancelled=false; start.disabled=true;stop.disabled=false;
+  let done=0,failed=0;
+  for(const checkbox of selected){
+   if(cancelled)break;
+   const id=checkbox.value,row=form.querySelector('[data-ai-batch-row="'+id+'"]'),cell=row?.querySelector('.ai-batch-row-status');
+   if(cell)cell.textContent=t('AI batch generating');
+   const data=new FormData();data.set('_csrf',form.querySelector('[name="_csrf"]').value);data.set('product_id',id);
+   try{
+    const response=await fetch(form.dataset.endpoint,{method:'POST',body:data,credentials:'same-origin'}),body=await response.json();
+    if(!response.ok||!body.ok)throw new Error(body.error||t('AI unavailable'));
+    if(cell)cell.textContent=t('AI batch draft created')+' #'+body.draft_id;done++;
+   }catch(error){if(cell)cell.textContent=error.message||t('AI unavailable');failed++}
+   progress.textContent=t('AI batch progress').replace('{done}',String(done+failed)).replace('{total}',String(selected.length)).replace('{created}',String(done)).replace('{failed}',String(failed));
+  }
+  start.disabled=false;stop.disabled=true;
+  if(cancelled)progress.textContent+=` · ${t('AI batch stopped')}`;
+  if(done||failed)progress.textContent+=` · ${t('AI batch review note')}`;
+ });
 })();

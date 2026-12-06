@@ -36,10 +36,12 @@ final class ApiExportService
     private const ABORT_AFTER_FAILURES = 8;
     private const LOG_KEEP_DAYS = 30;
     private const CHUNK = 200;
-    private const JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION;
+    private const JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_INVALID_UTF8_SUBSTITUTE;
 
     /** @var array<int,array<string,array{name:string,parent:string}>> */
     private static array $categoryCache = [];
+    /** @var array<string,array|null> */
+    private static array $categoryMappingCache = [];
 
     /* =====================================================================
      *  1. THE DOCUMENT (the contract between this app and the engine)
@@ -322,7 +324,7 @@ final class ApiExportService
                 }
                 $lastId = $pid;
 
-                $doc  = self::documentFor($p, $ctx, $includeWholesale);
+                $doc  = self::documentFor($p, $ctx, $includeWholesale, (string)($dest['marketplace'] ?? 'generic'));
                 $hash = self::hashDocument($doc);
                 $state = $states[$pid] ?? null;
 
@@ -379,6 +381,9 @@ final class ApiExportService
     /** Products the engine already knows about but which no longer belong to this destination. */
     private static function sendRemovals(array $dest, array &$stats, float $deadline, int $maxSends): void
     {
+        $remainingBudget = max(0, $maxSends - $stats['sent'] - $stats['removed'] - $stats['errors']);
+        if ($remainingBudget === 0) return;
+
         $or = ['p.is_deleted = 1'];
         $params = ['d' => (int)$dest['id']];
         if (!empty($dest['available_only'])) $or[] = 'p.available = 0';
@@ -387,8 +392,10 @@ final class ApiExportService
         $rows = DB::fetchAll(
             "SELECT st.product_id, st.last_hash, st.next_retry_at, p.id, p.external_id, p.article, p.ean13, p.supplier_id, p.is_deleted, p.available, p.merged_into_id
                FROM api_export_state st JOIN products p ON p.id = st.product_id
-              WHERE st.destination_id = :d AND st.status = 'synced' AND (" . implode(' OR ', $or) . ')
-              ORDER BY st.product_id ASC LIMIT ' . max(1, $maxSends),
+              WHERE st.destination_id = :d AND st.status = 'synced'
+                AND (st.next_retry_at IS NULL OR st.next_retry_at <= NOW())
+                AND (" . implode(' OR ', $or) . ')
+              ORDER BY st.product_id ASC LIMIT ' . $remainingBudget,
             $params
         );
 
@@ -509,7 +516,7 @@ final class ApiExportService
             if ($code !== null && $code >= 200 && $code < 300) break;
             $retryable = $code === null || $code >= 500 || in_array($code, [408, 425, 429], true);
             if (!$retryable || $attempts >= 2) break;
-            usleep((int)(min(5, max(0.6, (float)$r['retry_after'])) * 1_000_000));
+            usleep((int)(min(30, max(1, (float)$r['retry_after'])) * 1_000_000));
         }
 
         $code = $r['code'];
@@ -537,27 +544,40 @@ final class ApiExportService
     {
         $ch = curl_init($url);
         $retryAfter = 0;
+        $body = '';
+        $bodyLimit = 65536;
         curl_setopt_array($ch, [
             CURLOPT_POST           => true,
             CURLOPT_POSTFIELDS     => $json,
             CURLOPT_HTTPHEADER     => $headers,
-            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_RETURNTRANSFER => false,
             CURLOPT_TIMEOUT        => $timeout,
             CURLOPT_CONNECTTIMEOUT => min(10, $timeout),
             CURLOPT_FOLLOWLOCATION => false,
+            // Bound memory when a destination returns an unexpectedly large response.
+            CURLOPT_WRITEFUNCTION  => static function ($c, string $chunk) use (&$body, $bodyLimit): int {
+                $remaining = $bodyLimit - strlen($body);
+                if ($remaining > 0) $body .= substr($chunk, 0, $remaining);
+                return strlen($chunk);
+            },
             CURLOPT_HEADERFUNCTION => static function ($c, string $line) use (&$retryAfter): int {
-                if (stripos($line, 'retry-after:') === 0) $retryAfter = (int)trim(substr($line, 12));
+                if (stripos($line, 'retry-after:') === 0) {
+                    $value = trim(substr($line, 12));
+                    $seconds = ctype_digit($value) ? (int)$value : (strtotime($value) !== false ? strtotime($value) - time() : 0);
+                    $retryAfter = max(0, $seconds);
+                }
                 return strlen($line);
             },
         ]);
-        $out = curl_exec($ch);
+        $ok = curl_exec($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         $err = curl_errno($ch) ? curl_error($ch) : null;
         $redirect = (string)curl_getinfo($ch, CURLINFO_REDIRECT_URL);
         curl_close($ch);
 
-        if ($code >= 300 && $code < 400 && $redirect !== '') $err = 'redirected to ' . $redirect . ' (POST is not followed - use the final URL)';
-        return ['code' => $code > 0 ? $code : null, 'body' => is_string($out) ? $out : '', 'error' => $err, 'retry_after' => $retryAfter];
+        if ($ok === false && $err === null) $err = 'Could not read response from destination';
+        if ($code >= 300 && $code < 400 && $redirect !== '') $err = 'Destination returned a redirect; use the final URL';
+        return ['code' => $code > 0 ? $code : null, 'body' => $body, 'error' => $err, 'retry_after' => $retryAfter];
     }
 
     private static function streamPost(string $url, string $json, array $headers, int $timeout): array
@@ -566,10 +586,28 @@ final class ApiExportService
             'method' => 'POST', 'timeout' => $timeout, 'ignore_errors' => true, 'follow_location' => 0,
             'header' => implode("\r\n", $headers), 'content' => $json,
         ]]);
-        $out = @file_get_contents($url, false, $ctx);
-        $line = $http_response_header[0] ?? '';
+        $stream = @fopen($url, 'rb', false, $ctx);
+        if ($stream === false) return ['code'=>null,'body'=>'','error'=>'Could not connect to destination','retry_after'=>0];
+        $meta = stream_get_meta_data($stream);
+        $responseHeaders = is_array($meta['wrapper_data'] ?? null) ? $meta['wrapper_data'] : [];
+        $line = $responseHeaders[0] ?? '';
         $code = preg_match('/\s(\d{3})\s/', $line, $m) ? (int)$m[1] : null;
-        return ['code' => $code, 'body' => is_string($out) ? $out : '', 'error' => $code === null ? 'No response from the destination' : null, 'retry_after' => 0];
+        $retryAfter = 0;
+        foreach ($responseHeaders as $header) {
+            if (stripos($header, 'retry-after:') !== 0) continue;
+            $value = trim(substr($header, 12));
+            $retryAfter = max(0, ctype_digit($value) ? (int)$value : (strtotime($value) !== false ? strtotime($value) - time() : 0));
+        }
+        $body = '';
+        $bodyLimit = 65536;
+        while (!feof($stream) && strlen($body) < $bodyLimit) {
+            $chunk = fread($stream, min(8192, $bodyLimit - strlen($body)));
+            if ($chunk === false || $chunk === '') break;
+            $body .= $chunk;
+        }
+        $timedOut = !empty(stream_get_meta_data($stream)['timed_out']);
+        fclose($stream);
+        return ['code'=>$code,'body'=>$body,'error'=>$code===null?($timedOut?'Destination response timed out':'No response from the destination'):null,'retry_after'=>$retryAfter];
     }
 
     /* =====================================================================
@@ -644,6 +682,17 @@ final class ApiExportService
         }
     }
 
+    /** Reserve a destination while its configuration or delivery state is changed. */
+    public static function lockDestination(int $destId): bool
+    {
+        return self::acquireLock('growsku_apiexp_' . $destId);
+    }
+
+    public static function unlockDestination(int $destId): void
+    {
+        self::releaseLock('growsku_apiexp_' . $destId);
+    }
+
     private static function acquireLock(string $name): bool
     {
         $r = DB::fetch('SELECT GET_LOCK(:n, 0) AS l', ['n' => $name]);
@@ -671,10 +720,10 @@ final class ApiExportService
         return $ctx;
     }
 
-    private static function documentFor(array $p, array $ctx, bool $includeWholesale): array
+    private static function documentFor(array $p, array $ctx, bool $includeWholesale, string $marketplace = 'generic'): array
     {
         $pid = (int)$p['id'];
-        return self::buildDocument(
+        $doc = self::buildDocument(
             $p,
             $ctx['images'][$pid] ?? [],
             $ctx['params'][$pid] ?? [],
@@ -683,6 +732,28 @@ final class ApiExportService
             self::categoryPath((int)$p['supplier_id'], (string)$p['category_external_id']),
             $includeWholesale
         );
+        $marketplace = trim($marketplace) ?: 'generic';
+        if ($marketplace !== 'generic' && !empty($p['category_external_id'])) {
+            $cacheKey = (int)$p['supplier_id'] . ':' . (string)$p['category_external_id'] . ':' . $marketplace;
+            if (!array_key_exists($cacheKey, self::$categoryMappingCache)) {
+                self::$categoryMappingCache[$cacheKey] = DB::fetch(
+                    'SELECT target_category_id, target_category_name FROM category_mappings WHERE supplier_id = :s AND source_category_id = :c AND target_marketplace = :m',
+                    ['s' => (int)$p['supplier_id'], 'c' => (string)$p['category_external_id'], 'm' => $marketplace]
+                );
+            }
+            $mapping = self::$categoryMappingCache[$cacheKey];
+            if ($mapping && (trim((string)$mapping['target_category_id']) !== '' || trim((string)$mapping['target_category_name']) !== '')) {
+                $source = $doc['category'];
+                $doc['category'] = [
+                    'id' => trim((string)$mapping['target_category_id']) !== '' ? (string)$mapping['target_category_id'] : $source['id'],
+                    'name' => trim((string)$mapping['target_category_name']) !== '' ? (string)$mapping['target_category_name'] : $source['name'],
+                    'path' => trim((string)$mapping['target_category_name']) !== '' ? [(string)$mapping['target_category_name']] : $source['path'],
+                    'source' => $source,
+                    'marketplace' => $marketplace,
+                ];
+            }
+        }
+        return $doc;
     }
 
     /** @return string[] */
@@ -718,7 +789,7 @@ final class ApiExportService
             $p = DB::fetch("SELECT * FROM effective_products WHERE $where ORDER BY (description IS NOT NULL AND description <> '') DESC, id DESC LIMIT 1", $params);
         }
         if ($p) {
-            $doc = self::documentFor($p, self::loadContext([(int)$p['id']]), !empty($dest['include_wholesale']));
+            $doc = self::documentFor($p, self::loadContext([(int)$p['id']]), !empty($dest['include_wholesale']), (string)($dest['marketplace'] ?? 'generic'));
             $key = self::keyOf($p);
             $sample = false;
         } else {

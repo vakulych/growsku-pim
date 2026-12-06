@@ -16,9 +16,12 @@ require $root . '/src/helpers.php';
 require $root . '/src/DB.php';
 require $root . '/src/Installer.php';
 require $root . '/src/ApiExportService.php';
+require $root . '/src/WebhookService.php';
 
 \App\DB::init($config['db']);
 if (!empty($config['auto_install'])) \App\Installer::run($config);
+
+\App\WebhookService::retryPending(100);
 
 $opts = [];
 foreach (array_slice($argv, 1) as $a) {

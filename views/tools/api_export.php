@@ -100,6 +100,7 @@ $jsonFlags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_APOS | J
                 <?php foreach ($suppliers as $s): ?><option value="<?= (int)$s['id'] ?>"><?= e($s['name']) ?></option><?php endforeach; ?>
               </select>
             </label>
+            <label><?= e(__('ae_f_marketplace')) ?><input type="text" name="marketplace" value="generic" placeholder="skay.ua"><small class="ae-help"><?= e(__('ae_f_marketplace_help')) ?></small></label>
             <label><?= e(__('ae_f_mode')) ?>
               <select name="payload_mode">
                 <option value="diff"><?= e(__('ae_mode_diff')) ?></option>
@@ -153,7 +154,7 @@ $jsonFlags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_APOS | J
         $queued = max(0, $eligible - $synced);
         $failed = (int)$d['failed_count'];
         $edit = [
-            'id' => (int)$d['id'], 'name' => $d['name'], 'url' => $d['url'], 'auth_header' => $d['auth_header'], 'supplier_id' => $d['supplier_id'],
+            'id' => (int)$d['id'], 'name' => $d['name'], 'url' => $d['url'], 'auth_header' => $d['auth_header'], 'supplier_id' => $d['supplier_id'], 'marketplace' => $d['marketplace'] ?? 'generic',
             'available_only' => (int)$d['available_only'], 'payload_mode' => $d['payload_mode'], 'include_wholesale' => (int)$d['include_wholesale'],
             'send_removed' => (int)$d['send_removed'], 'timeout_sec' => (int)$d['timeout_sec'], 'delay_ms' => (int)$d['delay_ms'], 'max_per_run' => (int)$d['max_per_run'],
             'has_token' => $d['has_token'], 'has_secret' => $d['has_secret'], 'action' => base_url('/api-export/' . (int)$d['id'] . '/update'),

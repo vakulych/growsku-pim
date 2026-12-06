@@ -84,12 +84,26 @@ final class ExportFeedService
     public function rebuildJob(array $job): ?string
     {
         $products = $this->collectForJob($job);
-        $path = $this->buildFile($products, (string)$job['format'], (string)$job['marketplace'], (string)$job['filename']);
+        $filename = basename((string)$job['filename']);
+        if ($filename === '' || $filename === '.' || $filename === '..') throw new \RuntimeException('Invalid export filename');
+        $outDir = rtrim((string)$this->config['storage']['exports'], '/');
+        $targetPath = $outDir . '/' . $filename;
+        $tempName = '.' . $filename . '.' . bin2hex(random_bytes(8)) . '.tmp';
+        $tempPath = $outDir . '/' . $tempName;
+        try {
+            $this->buildFile($products, (string)$job['format'], (string)$job['marketplace'], $tempName);
+            clearstatcache(true, $tempPath);
+            if (!is_file($tempPath) || (filesize($tempPath) ?: 0) < 1) throw new \RuntimeException('Export generation produced an empty file');
+            if (!@rename($tempPath, $targetPath)) throw new \RuntimeException('Could not atomically publish export feed');
+        } catch (\Throwable $e) {
+            if (is_file($tempPath)) @unlink($tempPath);
+            throw $e;
+        }
         DB::update('export_jobs', [
             'products_count' => count($products),
             'updated_at'     => date('Y-m-d H:i:s'),
         ], 'id = :id', ['id' => (int)$job['id']]);
-        return $path;
+        return $targetPath;
     }
 
     public function rebuildSupplierFeeds(int $supplierId): int
@@ -113,6 +127,12 @@ final class ExportFeedService
             if ($this->rebuildJob($job)) $done++;
         }
         return $done;
+    }
+
+    public function rebuildForProduct(int $productId): int
+    {
+        $product = DB::fetch('SELECT supplier_id FROM products WHERE id=:id AND is_deleted=0', ['id'=>$productId]);
+        return $product ? $this->rebuildSupplierFeeds((int)$product['supplier_id']) : 0;
     }
 
     public static function setting(string $name, string $default = ''): string
@@ -163,14 +183,15 @@ final class ExportFeedService
             $r = PricingService::applyToRow($r);
             $price = $this->toFloat($r['price'] ?? null);
             if ($old !== null) {
-                $ruleMarkup = max(-99.0, (float)($r['markup_percent'] ?? 0));
-                $old = $this->roundMoney($old * (1 + $ruleMarkup / 100));
+                $effectiveMarkup = max(-99.0, (float)($r['_effective_markup_percent'] ?? $r['markup_percent'] ?? 0));
+                $old = $this->roundMoney($old * (1 + $effectiveMarkup / 100));
             }
             if (!$old && $price && $discount && $discount > 0 && $discount < 99) {
                 $old = $this->roundMoney($price / (1 - $discount / 100));
             }
             $r['old_price'] = ($old && $price && $old > $price) ? $old : null;
             $r['discount_percent'] = $discount;
+            unset($r['_effective_markup_percent']);
         }
         unset($r);
         return $rows;

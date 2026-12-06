@@ -20,13 +20,23 @@ final class PricingController
     public function create(): void
     {
         csrf_check(); Auth::requireAdmin();
+        $markup = $this->postedNumber($_POST['markup_percent'] ?? '0');
+        $marginRaw = trim((string)($_POST['min_margin_percent'] ?? ''));
+        $minMargin = $marginRaw === '' ? null : $this->postedNumber($marginRaw);
+        $supplierId = (int)($_POST['supplier_id'] ?? 0);
+        if ($markup === null || $markup < -99 || $markup > 10000 || ($marginRaw !== '' && ($minMargin === null || $minMargin < 0 || $minMargin > 99))) {
+            flash('error', __('pricing_invalid_values')); redirect('/pricing');
+        }
+        if ($supplierId && !DB::fetch('SELECT id FROM suppliers WHERE id = :i', ['i' => $supplierId])) {
+            flash('error', __('pricing_supplier_missing')); redirect('/pricing');
+        }
         DB::insert('pricing_rules', [
             'name' => trim((string)($_POST['name'] ?? 'Rule')) ?: 'Rule',
-            'supplier_id' => (int)($_POST['supplier_id'] ?? 0) ?: null,
+            'supplier_id' => $supplierId ?: null,
             'category_external_id' => trim((string)($_POST['category_external_id'] ?? '')) ?: null,
             'brand' => trim((string)($_POST['brand'] ?? '')) ?: null,
-            'markup_percent' => $this->num($_POST['markup_percent'] ?? '0'),
-            'min_margin_percent' => trim((string)($_POST['min_margin_percent'] ?? '')) === '' ? null : $this->num($_POST['min_margin_percent']),
+            'markup_percent' => $markup,
+            'min_margin_percent' => $minMargin,
             'rounding' => in_array(($_POST['rounding'] ?? 'none'), ['none','integer','ten','hundred','psychological'], true) ? $_POST['rounding'] : 'none',
             'priority' => (int)($_POST['priority'] ?? 100),
             'is_active' => !empty($_POST['is_active']) ? 1 : 0,
@@ -50,5 +60,11 @@ final class PricingController
     {
         $s = str_replace(',', '.', trim((string)$v));
         return is_numeric($s) ? (float)$s : 0.0;
+    }
+
+    private function postedNumber($v): ?float
+    {
+        $s = str_replace(',', '.', trim((string)$v));
+        return $s !== '' && is_numeric($s) ? (float)$s : null;
     }
 }

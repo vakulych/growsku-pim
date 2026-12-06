@@ -10,7 +10,7 @@
 
     <div class="card">
         <h2><?= e(__('Create user')) ?></h2>
-        <form method="post" action="<?= e(base_url('/users')) ?>" class="form-row">
+        <form method="post" action="<?= e(base_url('/users')) ?>" class="form user-create-form">
             <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
             <label><?= e(__('Login field')) ?><input type="text" name="login" required></label>
             <label><?= e(__('Password')) ?><input type="password" name="password" required minlength="4"></label>

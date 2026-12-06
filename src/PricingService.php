@@ -5,24 +5,31 @@ namespace App;
 
 final class PricingService
 {
+    /** Reuse rules across every product in a feed/export request. */
+    private static ?array $activeRules = null;
+
     public static function applyToRow(array $row): array
     {
         $price = self::toFloat($row['price'] ?? null);
-        if ($price === null) return $row;
-
         $rule = self::bestRule($row);
         $markup = (float)($row['markup_percent'] ?? 0) + (float)($rule['markup_percent'] ?? 0);
-        $final = $price * (1 + max(-99.0, $markup) / 100);
+        $markup = max(-99.0, $markup);
+        $row['_effective_markup_percent'] = $markup;
+        $row['pricing_rule_id'] = $rule['id'] ?? null;
+        if ($price === null) return $row;
+        $final = $price * (1 + $markup / 100);
 
         $cost = self::toFloat($row['wholesale_price'] ?? null) ?? $price;
         $minMargin = self::toFloat($rule['min_margin_percent'] ?? null);
+        $minPrice = null;
         if ($minMargin !== null && $minMargin > 0) {
             $minPrice = $cost / max(0.01, 1 - $minMargin / 100);
             if ($final < $minPrice) $final = $minPrice;
         }
 
-        $row['price'] = self::roundByRule($final, (string)($rule['rounding'] ?? 'none'));
-        $row['pricing_rule_id'] = $rule['id'] ?? null;
+        $rounded = self::roundByRule($final, (string)($rule['rounding'] ?? 'none'));
+        if ($minPrice !== null && $rounded < $minPrice) $rounded = ceil($minPrice * 100 - 1.0e-9) / 100;
+        $row['price'] = $rounded;
         return $row;
     }
 
@@ -38,14 +45,11 @@ final class PricingService
         $sid = (int)($row['supplier_id'] ?? 0);
         $cat = (string)($row['category_external_id'] ?? '');
         $brand = mb_strtolower(trim((string)($row['vendor'] ?? '')), 'UTF-8');
-        $rules = DB::fetchAll(
-            "SELECT * FROM pricing_rules WHERE is_active = 1
-              AND (supplier_id IS NULL OR supplier_id = :s)
-              AND (category_external_id IS NULL OR category_external_id = '' OR category_external_id = :c)
-              ORDER BY priority ASC, id ASC",
-            ['s' => $sid, 'c' => $cat]
-        );
-        foreach ($rules as $r) {
+        self::$activeRules ??= DB::fetchAll('SELECT * FROM pricing_rules WHERE is_active = 1 ORDER BY priority ASC, id ASC');
+        foreach (self::$activeRules as $r) {
+            if ($r['supplier_id'] !== null && (int)$r['supplier_id'] !== $sid) continue;
+            $ruleCategory = (string)($r['category_external_id'] ?? '');
+            if ($ruleCategory !== '' && $ruleCategory !== $cat) continue;
             $rb = mb_strtolower(trim((string)($r['brand'] ?? '')), 'UTF-8');
             if ($rb !== '' && $rb !== $brand) continue;
             return $r;

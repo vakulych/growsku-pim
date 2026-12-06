@@ -141,10 +141,10 @@ final class XmlImporter
         $availAttr = $node->getAttribute('available');
         $availTag  = $this->firstChildText($node, 'available');
         $stockTxt  = $this->firstChildText($node, 'stock');
-        if ($availAttr !== '') {
-            $available = strcasecmp($availAttr, 'true') === 0;
-        } elseif ($availTag !== '') {
-            $available = strcasecmp($availTag, 'true') === 0;
+        $availabilityValue=$availAttr!==''?$availAttr:$availTag;
+        $parsedAvailability=$this->availabilityValue($availabilityValue);
+        if ($parsedAvailability !== null) {
+            $available = $parsedAvailability;
         } elseif ($stockTxt !== '') {
             $t = mb_strtolower(trim($stockTxt), 'UTF-8');
             $available = !($t === '0' || preg_match('/немає|відсутн|видсутн|нет в наличии|нет на складі|нема/u', $t));
@@ -168,7 +168,7 @@ final class XmlImporter
 
         $discount = $this->firstChildText($node, 'discount');
         if ($discount === '') $discount = $this->firstChildText($node, 'discount_percent');
-        $discount = str_replace(['%', ','], ['', '.'], $discount);
+        $discount = str_replace('%', '', $discount);
 
         $article  = $this->firstChildText($node, 'vendorCode');
         if ($article === '') $article = $this->firstChildText($node, 'article');
@@ -178,10 +178,21 @@ final class XmlImporter
         if ($balance === '') $balance = $this->firstChildText($node, 'stock_quantity');
         if ($balance === '') $balance = $this->firstChildText($node, 'balance');
         if ($balance === '') $balance = $stockTxt;
+        if ($parsedAvailability===null && $balance!=='') {
+            if(is_numeric(str_replace(',','.',$balance))) $available=(float)str_replace(',','.',$balance)>0;
+            else {
+                $stockLabel=mb_strtolower(trim($balance),'UTF-8');
+                $available=!preg_match('/нет в наличии|нет на складе|не в наличии|немає|відсутн|out of stock|not in stock|sold out/u',$stockLabel);
+            }
+        }
 
         $currency = $this->firstChildText($node, 'currencyId');
         if ($currency === '') $currency = $this->firstChildText($node, 'currency');
         if ($currency === '') $currency = 'USD';
+        $normalizedPrice=DecimalValue::normalize($price);
+        $normalizedOldPrice=DecimalValue::normalize($oldPrice);
+        $normalizedDiscount=DecimalValue::normalize($discount,99999.999);
+        $normalizedRrc=DecimalValue::normalize($this->firstChildText($node,'price_rrc_UAH'));
 
         return [
             'id'             => (string)$id,
@@ -194,12 +205,21 @@ final class XmlImporter
             'image'          => $images[0] ?? '',
             'video'          => $this->firstChildText($node, 'video'),
             'balance'        => $balance,
-            'price'          => str_replace(',', '.', $price),
-            'old_price'      => str_replace(',', '.', $oldPrice),
-            'discount'       => $discount,
-            'price_rrc_UAH'  => $this->firstChildText($node, 'price_rrc_UAH'),
+            'price'          => $normalizedPrice??'',
+            'old_price'      => $normalizedOldPrice??'',
+            'discount'       => $normalizedDiscount??'',
+            'price_rrc_UAH'  => $normalizedRrc??'',
             'currency'       => $currency,
             'vendor'         => $this->firstChildText($node, 'vendor'),
+            '_price_present'=>$normalizedPrice!==null,
+            '_old_price_present'=>$normalizedOldPrice!==null,
+            '_discount_present'=>$normalizedDiscount!==null,
+            '_rrc_present'=>$normalizedRrc!==null,
+            '_currency_present'=>$this->firstChildText($node,'currencyId')!==''||$this->firstChildText($node,'currency')!=='',
+            '_stock_present'=>$parsedAvailability!==null||$balance!=='',
+            '_image_present'=>!empty($images),
+            '_description_present'=>trim($desc)!=='',
+            '_params_present'=>!empty($params),
             'images'         => $images,
             'params'         => $params,
         ];
@@ -225,6 +245,7 @@ final class XmlImporter
 
             $priceRaw = $this->firstChildText($node, 'price');
             if ($priceRaw === '') $priceRaw = $this->firstChildText($node, 'price_r_uah');
+            $normalizedPrice=DecimalValue::normalize($priceRaw);
 
             $products[] = [
                 'id'             => $this->firstChildText($node, 'id'),
@@ -237,12 +258,21 @@ final class XmlImporter
                 'image'          => '',
                 'video'          => '',
                 'balance'        => $stockAll,
-                'price'          => str_replace(',', '.', $priceRaw),
+                'price'          => $normalizedPrice??'',
                 'old_price'      => '',
                 'discount'       => '',
                 'price_rrc_UAH'  => '',
                 'currency'       => 'UAH',
                 'vendor'         => $this->firstChildText($node, 'manufacturer'),
+                '_price_present'=>$normalizedPrice!==null,
+                '_old_price_present'=>false,
+                '_discount_present'=>false,
+                '_rrc_present'=>false,
+                '_currency_present'=>true,
+                '_stock_present'=>$stockAll!=='',
+                '_image_present'=>false,
+                '_description_present'=>false,
+                '_params_present'=>false,
                 'images'         => [],
                 'params'         => [],
             ];
@@ -262,11 +292,25 @@ final class XmlImporter
         return $el->length ? trim((string)$el->item(0)->textContent) : '';
     }
 
+    private function availabilityValue(string $value): ?bool
+    {
+        $v=mb_strtolower(trim($value),'UTF-8');
+        if($v==='') return null;
+        if(in_array($v,['1','true','yes','да','так','есть','available','in stock','in_stock'],true)) return true;
+        if(in_array($v,['0','false','no','нет','ні','не','unavailable','out of stock','out_of_stock'],true)) return false;
+        if(is_numeric(str_replace(',','.',$v))) return (float)str_replace(',','.',$v)>0;
+        if(preg_match('/нет в наличии|нет на складе|не в наличии|немає|відсутн|out of stock|not in stock|not available|unavailable|sold out/u',$v)) return false;
+        if(preg_match('/в наличии|є в наявності|есть|in stock|available/u',$v)) return true;
+        return null;
+    }
+
     public function persist(int $supplierId): array
     {
         return DB::tx(function () use ($supplierId) {
             DB::q('DELETE FROM categories WHERE supplier_id = :s', ['s' => $supplierId]);
-            DB::q('UPDATE products SET is_deleted = 1, available = 0 WHERE supplier_id = :s', ['s' => $supplierId]);
+            // Mark the previous supplier catalogue before upserting. Keep availability untouched
+            // until existing rows are read so feeds that omit stock do not erase known values.
+            DB::q('UPDATE products SET is_deleted = 1 WHERE supplier_id = :s', ['s' => $supplierId]);
 
             foreach ($this->result['categories'] as $c) {
                 DB::insert('categories', [
@@ -279,9 +323,11 @@ final class XmlImporter
 
             foreach ($this->result['products'] as $p) {
                 $existing = DB::fetch(
-                    'SELECT id, is_edited, params_edited, price, old_price, quantity, balance, available FROM products WHERE supplier_id = :s AND external_id = :e',
+                    'SELECT id, is_deleted, merged_into_id, is_edited, params_edited, category_external_id, article, vendor, url, video, description, price, old_price, discount_percent, price_rrc_uah, currency, quantity, balance, available, image FROM products WHERE supplier_id = :s AND external_id = :e',
                     ['s' => $supplierId, 'e' => (string)$p['id']]
                 );
+                // Keep manually merged supplier rows archived when the same ID reappears in a feed.
+                if ($existing && !empty($existing['merged_into_id'])) continue;
 
                 $base = [
                     'supplier_id'          => $supplierId,
@@ -310,6 +356,21 @@ final class XmlImporter
                 if ($existing) {
                     $pid = (int)$existing['id'];
                     $data = $base;
+                    foreach ([
+                        'price'=>'_price_present','old_price'=>'_old_price_present','discount_percent'=>'_discount_present',
+                        'price_rrc_uah'=>'_rrc_present','currency'=>'_currency_present',
+                    ] as $field=>$presenceFlag) {
+                        if (empty($p[$presenceFlag])) $data[$field]=$existing[$field];
+                    }
+                    if (empty($p['_stock_present'])) {
+                        foreach (['available','quantity','balance'] as $field) $data[$field]=$existing[$field];
+                    }
+                    if (empty($p['_image_present'])) $data['image']=$existing['image'];
+                    if (empty($p['_description_present'])) $editable['description']=$existing['description']??null;
+                    if (trim((string)($p['categoryId']??''))==='') $data['category_external_id']=$existing['category_external_id'];
+                    foreach (['article','vendor','url','video'] as $field) {
+                        if (trim((string)($p[$field]??''))==='') $editable[$field]=$existing[$field];
+                    }
                     if ((int)$existing['is_edited'] !== 1) $data += $editable;
                     $this->recordHistory($pid, $supplierId, $existing, $data);
                     DB::update('products', $data, 'id = :id', ['id' => $pid]);
@@ -318,16 +379,18 @@ final class XmlImporter
                     WebhookService::dispatch('product.created', ['product_id' => $pid, 'supplier_id' => $supplierId]);
                 }
 
-                DB::q('DELETE FROM product_images WHERE product_id = :i', ['i' => $pid]);
-                $sort = 0;
-                foreach ($p['images'] as $u) {
-                    DB::insert('product_images', [
-                        'product_id' => $pid,
-                        'url'        => mb_substr((string)$u, 0, 1000),
-                        'sort'       => $sort++,
-                    ]);
+                if (!$existing || !empty($p['_image_present'])) {
+                    DB::q('DELETE FROM product_images WHERE product_id = :i', ['i' => $pid]);
+                    $sort = 0;
+                    foreach ($p['images'] as $u) {
+                        DB::insert('product_images', [
+                            'product_id' => $pid,
+                            'url'        => mb_substr((string)$u, 0, 1000),
+                            'sort'       => $sort++,
+                        ]);
+                    }
                 }
-                if (!$existing || empty($existing['params_edited'])) {
+                if (!$existing || (!empty($p['_params_present']) && empty($existing['params_edited']))) {
                 DB::q('DELETE FROM product_params WHERE product_id = :i', ['i' => $pid]);
                 $sort = 0;
                 foreach ($p['params'] as $pr) {
@@ -342,6 +405,9 @@ final class XmlImporter
                 }
             }
 
+            // Products absent from this complete feed remain archived and unavailable.
+            DB::q('UPDATE products SET available = 0 WHERE supplier_id = :s AND is_deleted = 1', ['s' => $supplierId]);
+
             DB::q(
                 'UPDATE suppliers SET products_count = :p, categories_count = :c, format = :f WHERE id = :id',
                 [
@@ -351,6 +417,15 @@ final class XmlImporter
                     'id' => $supplierId,
                 ]
             );
+
+            // One supplier-stock observation per product per day is enough for a conservative trend estimate.
+            DB::q(
+                'INSERT INTO inventory_snapshots (product_id,supplier_id,snapshot_date,quantity,available)
+                 SELECT id,supplier_id,CURDATE(),quantity,available FROM products WHERE supplier_id=:supplier AND is_deleted=0
+                 ON DUPLICATE KEY UPDATE supplier_id=VALUES(supplier_id),quantity=VALUES(quantity),available=VALUES(available),captured_at=NOW()',
+                ['supplier'=>$supplierId]
+            );
+            DB::q('DELETE FROM inventory_snapshots WHERE snapshot_date<DATE_SUB(CURDATE(),INTERVAL 90 DAY)');
 
             return [
                 'products'   => count($this->result['products']),

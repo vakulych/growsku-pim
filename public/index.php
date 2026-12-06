@@ -12,10 +12,15 @@ $config = require $configPath;
 
 require $root . '/src/helpers.php';
 require $root . '/src/DB.php';
+require $root . '/src/DecimalValue.php';
 require $root . '/src/Installer.php';
 require $root . '/src/Auth.php';
 require $root . '/src/Router.php';
 require $root . '/src/XmlImporter.php';
+require $root . '/src/SupplierFeedDownloader.php';
+require $root . '/src/SupplierImportReview.php';
+require $root . '/src/SupplierFeedImporter.php';
+require $root . '/src/ImageProcessor.php';
 require $root . '/src/Exporter.php';
 require $root . '/src/CurrencyService.php';
 require $root . '/src/ExportFeedService.php';
@@ -48,6 +53,15 @@ require $root . '/src/Controllers/AttributeAIController.php';
 App\DB::init($config['db']);
 App\Auth::init($config);
 
+// When a canonical HTTPS origin is configured, never serve login or form pages over HTTP.
+$canonicalBase = rtrim((string)($config['base_url'] ?? ''), '/');
+if (str_starts_with(strtolower($canonicalBase), 'https://') && !App\Auth::isHttps()) {
+    $requestUri = (string)($_SERVER['REQUEST_URI'] ?? '/');
+    if (!str_starts_with($requestUri, '/') || str_starts_with($requestUri, '//')) $requestUri = '/';
+    header('Location: ' . $canonicalBase . $requestUri, true, 302);
+    exit;
+}
+
 if (!empty($config['auto_install'])) {
     App\Installer::run($config);
 }
@@ -72,6 +86,10 @@ $router->group(function($r) {
     $r->add('POST', '/suppliers/upload',        [App\Controllers\SuppliersController::class, 'upload']);
     $r->add('POST', '/suppliers/{id}/delete',   [App\Controllers\SuppliersController::class, 'delete']);
     $r->add('POST', '/suppliers/{id}/reparse',  [App\Controllers\SuppliersController::class, 'reparse']);
+    $r->add('POST', '/suppliers/imports/{id}/apply', [App\Controllers\SuppliersController::class, 'applyImport']);
+    $r->add('POST', '/suppliers/imports/{id}/reject', [App\Controllers\SuppliersController::class, 'rejectImport']);
+    $r->add('GET',  '/suppliers/{id}/mapping', [App\Controllers\SuppliersController::class, 'mapping']);
+    $r->add('POST', '/suppliers/{id}/mapping', [App\Controllers\SuppliersController::class, 'saveMapping']);
     $r->add('POST', '/suppliers/{id}/settings', [App\Controllers\SuppliersController::class, 'settings']);
 
     $r->add('GET',  '/catalog',                    [App\Controllers\CatalogController::class, 'index']);
@@ -120,6 +138,7 @@ $router->group(function($r) {
     $r->add('POST', '/backups/restore',          [App\Controllers\ToolsController::class, 'restoreBackup']);
     $r->add('GET',  '/webhooks',                 [App\Controllers\ToolsController::class, 'webhooks']);
     $r->add('POST', '/webhooks',                 [App\Controllers\ToolsController::class, 'saveWebhook']);
+    $r->add('POST', '/webhooks/retry',           [App\Controllers\ToolsController::class, 'retryWebhooks']);
     $r->add('POST', '/webhooks/{id}/delete',     [App\Controllers\ToolsController::class, 'deleteWebhook']);
     $r->add('GET',  '/api-export',               [App\Controllers\ApiExportController::class, 'index']);
     $r->add('POST', '/api-export',               [App\Controllers\ApiExportController::class, 'save']);
@@ -136,9 +155,15 @@ $router->group(function($r) {
     $r->add('GET', '/features/ai', [App\Controllers\AttributeAIController::class,'settings']);
     $r->add('POST', '/features/ai', [App\Controllers\AttributeAIController::class,'save']);
     $r->add('POST', '/product/{id}/ai-params', [App\Controllers\AttributeAIController::class,'generate']);
+    $r->add('POST', '/product/{id}/ai-card', [App\Controllers\AttributeAIController::class,'generateCard']);
     $r->add('POST', '/product/{id}/ai-example', [App\Controllers\AttributeAIController::class,'example']);
+    $r->add('POST', '/product/{id}/ai-card-example', [App\Controllers\AttributeAIController::class,'cardExample']);
+    $r->add('GET', '/ai-batch', [App\Controllers\AttributeAIController::class,'batchPage']);
+    $r->add('POST', '/ai-batch/generate', [App\Controllers\AttributeAIController::class,'batchGenerate']);
     $r->add('GET',  '/features',                 [App\Controllers\ToolsController::class, 'features']);
     $r->add('GET',  '/margin',                   [App\Controllers\ToolsController::class, 'margin']);
+    $r->add('GET',  '/inventory',                [App\Controllers\ToolsController::class, 'inventory']);
+    $r->add('GET',  '/quality',                  [App\Controllers\ToolsController::class, 'quality']);
 
     $r->add('GET',  '/settings/currency',          [App\Controllers\SettingsController::class, 'currency']);
     $r->add('POST', '/settings/currency',          [App\Controllers\SettingsController::class, 'saveCurrency']);

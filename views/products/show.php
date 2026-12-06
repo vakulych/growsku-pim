@@ -40,6 +40,7 @@ $__cur = $p['currency'] ?: 'UAH';
     </div>
 
     <?php if ($notice): ?><div class="alert alert-ok"><?= e($notice) ?></div><?php endif; ?>
+    <?php if ($error): ?><div class="alert alert-error"><?= e($error) ?></div><?php endif; ?>
 
     <div class="two-col">
         <div>
@@ -70,11 +71,22 @@ $__cur = $p['currency'] ?: 'UAH';
                             </div>
                             <div class="fs-sep"></div>
                             <label><?= e(__('Short description')) ?>
-                                <textarea name="short_description" rows="2"><?= e($p['short_description']) ?></textarea>
+                                <textarea class="html-source-editor" name="short_description" rows="3" spellcheck="false" wrap="off"><?= e($p['short_description']) ?></textarea>
                             </label>
                             <label><?= e(__('Description')) ?>
-                                <textarea name="description" rows="8"><?= e($p['description']) ?></textarea>
+                                <textarea class="html-source-editor" name="description" rows="12" spellcheck="false" wrap="off"><?= e($p['description']) ?></textarea>
+                                <small class="field-hint"><?= e(__('HTML source editor hint')) ?></small>
                             </label>
+                            <div class="ai-card-tools">
+                                <button type="button" class="btn btn-sm" id="generate-ai-card"><?= e(__('AI card generate')) ?></button>
+                                <span id="ai-card-status" role="status" class="muted"></span>
+                                <div id="ai-card-preview" class="card ai-card-preview" hidden>
+                                    <p><?= e(__('AI card review hint')) ?></p>
+                                    <div class="table-wrap"><table class="mini-table"><tbody></tbody></table></div>
+                                    <label class="check-inline"><input type="checkbox" id="ai-card-overwrite"> <?= e(__('AI card overwrite')) ?></label>
+                                    <button type="button" class="btn btn-primary" id="apply-ai-card"><?= e(__('AI card apply')) ?></button>
+                                </div>
+                            </div>
                             <label><?= e(__('Tags')) ?>
                                 <input type="text" name="tags" value="<?= e($p['tags']) ?>" placeholder="tag1, tag2, tag3">
                             </label>
@@ -228,7 +240,19 @@ $__cur = $p['currency'] ?: 'UAH';
         </div>
 
         <div>
-            <?php if(\App\Auth::isAdmin()): ?><div class="card"><a class="btn" href="<?= e(base_url('/features/ai')) ?>"><?= e(__('AI settings')) ?></a><form method="post" action="<?= e(base_url('/product/'.(int)$p['id'].'/ai-example')) ?>"><input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>"><p><?= e(__('AI example hint')) ?></p><button class="btn"><?= e(__('AI remember')) ?></button></form></div><?php endif; ?>
+            <?php if(\App\Auth::isAdmin()): ?>
+            <section class="card ai-style-card">
+                <div class="ai-style-head"><h2><?= e(__('AI tone and examples')) ?></h2><a href="<?= e(base_url('/features/ai')) ?>"><?= e(__('Settings')) ?></a></div>
+                <div class="ai-example-row">
+                    <div class="ai-example-copy"><strong><?= e(__('Characteristics')) ?></strong><p><?= e(__('AI example hint')) ?></p></div>
+                    <form method="post" action="<?= e(base_url('/product/'.(int)$p['id'].'/ai-example')) ?>"><input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>"><button class="btn btn-sm"><?= e(__('AI remember')) ?></button></form>
+                </div>
+                <div class="ai-example-row">
+                    <div class="ai-example-copy"><strong><?= e(__('Description')) ?></strong><p><?= e(__('AI card example hint')) ?></p></div>
+                    <form method="post" action="<?= e(base_url('/product/'.(int)$p['id'].'/ai-card-example')) ?>"><input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>"><button class="btn btn-sm"><?= e(__('AI card remember')) ?></button></form>
+                </div>
+            </section>
+            <?php endif; ?>
             <div class="card">
                 <h2><?= e(__('Photo')) ?> (<?= count($images) ?>)</h2>
                 <p class="images-hint"><?= e(__('Drag to reorder')) ?></p>
@@ -273,8 +297,8 @@ $__cur = $p['currency'] ?: 'UAH';
                         <?php foreach (['uk'=>'UA','ru'=>'RU','en'=>'EN'] as $code=>$label): $tr=$trBy[$code]??[]; ?>
                             <div class="tab-panel<?= $code==='uk'?' active':'' ?>" data-tab="tr-<?= e($code) ?>">
                                 <label><?= e(__('Name')) ?><input type="text" name="tr_name[<?= e($code) ?>]" data-tr-field="name" data-tr-lang="<?= e($code) ?>" value="<?= e($tr['name'] ?? '') ?>"></label>
-                                <label><?= e(__('Short description')) ?><textarea name="tr_short[<?= e($code) ?>]" data-tr-field="short_description" data-tr-lang="<?= e($code) ?>" rows="2"><?= e($tr['short_description'] ?? '') ?></textarea></label>
-                                <label><?= e(__('Description')) ?><textarea name="tr_desc[<?= e($code) ?>]" data-tr-field="description" data-tr-lang="<?= e($code) ?>" rows="4"><?= e($tr['description'] ?? '') ?></textarea></label>
+                                <label><?= e(__('Short description')) ?><textarea class="html-source-editor" name="tr_short[<?= e($code) ?>]" data-tr-field="short_description" data-tr-lang="<?= e($code) ?>" rows="3" spellcheck="false" wrap="off"><?= e($tr['short_description'] ?? '') ?></textarea></label>
+                                <label><?= e(__('Description')) ?><textarea class="html-source-editor" name="tr_desc[<?= e($code) ?>]" data-tr-field="description" data-tr-lang="<?= e($code) ?>" rows="8" spellcheck="false" wrap="off"><?= e($tr['description'] ?? '') ?></textarea><small class="field-hint"><?= e(__('HTML source editor hint')) ?></small></label>
                             </div>
                         <?php endforeach; ?>
                     </div>

@@ -53,6 +53,7 @@ final class ProductController
             'translations' => $translations,
             'chain'    => $chain,
             'notice'   => flash('notice'),
+            'error'    => flash('error'),
         ]);
     }
 
@@ -131,9 +132,11 @@ final class ProductController
 
         $this->recordManualHistory($id, $p, $fields);
         DB::update('products', $fields, 'id = :id', ['id' => $id]);
+        $feedsOk = $this->refreshPublicFeeds($id);
         \App\AuditLogger::log('product_update', 'product', $id, ['fields' => array_keys($fields)]);
         \App\WebhookService::dispatch('product.updated', ['product_id' => $id, 'fields' => array_keys($fields)]);
         flash('notice', __('Changes saved'));
+        if (!$feedsOk) flash('error', __('Public feeds not refreshed'));
         redirect('/product/' . $id);
     }
 
@@ -182,8 +185,10 @@ final class ProductController
             }
             DB::q('UPDATE products SET is_edited = 1, params_edited = 1 WHERE id = :i', ['i' => $id]);
         });
+        $feedsOk = $this->refreshPublicFeeds($id);
         \App\AuditLogger::log('product_params_update', 'product', $id);
         flash('notice', __('Params updated'));
+        if (!$feedsOk) flash('error', __('Public feeds not refreshed'));
         redirect('/product/' . $id);
     }
 
@@ -208,8 +213,10 @@ final class ProductController
             }
             DB::q('UPDATE products SET image = :m, is_edited = 1 WHERE id = :i', ['i' => $id, 'm' => $first ?: null]);
         });
+        $feedsOk = $this->refreshPublicFeeds($id);
         \App\AuditLogger::log('product_images_update', 'product', $id);
         flash('notice', __('Photos updated'));
+        if (!$feedsOk) flash('error', __('Public feeds not refreshed'));
         redirect('/product/' . $id);
     }
 
@@ -231,8 +238,10 @@ final class ProductController
             if ($exists) DB::update('product_translations', $data, 'id = :id', ['id' => (int)$exists['id']]);
             else DB::insert('product_translations', ['product_id' => $id, 'lang' => $lang] + $data);
         }
+        $feedsOk = $this->refreshPublicFeeds($id);
         \App\AuditLogger::log('product_translations_update', 'product', $id);
         flash('notice', __('Translations saved'));
+        if (!$feedsOk) flash('error', __('Public feeds not refreshed'));
         redirect('/product/' . $id);
     }
 
@@ -292,6 +301,17 @@ final class ProductController
                 'new_value' => $nv === null ? null : mb_substr((string)$nv, 0, 255),
                 'source' => 'manual',
             ]);
+        }
+    }
+
+    private function refreshPublicFeeds(int $productId): bool
+    {
+        try {
+            (new \App\ExportFeedService($this->config))->rebuildForProduct($productId);
+            return true;
+        } catch (\Throwable $e) {
+            \App\AuditLogger::log('product_feed_refresh_failed', 'product', $productId, ['error'=>mb_substr($e->getMessage(),0,400)]);
+            return false;
         }
     }
 

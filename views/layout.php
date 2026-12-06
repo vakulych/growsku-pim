@@ -64,6 +64,7 @@ $navGroups = [
         ['/suppliers', __('Suppliers'), 'truck'],
         ['/pricing', __('Pricing nav'), 'tag'],
         ['/margin', __('Margin nav'), 'percent'],
+        ['/inventory', __('Inventory nav'), 'box'],
         ['/export', __('Export'), 'download'],
     ],
     __('Import and data nav') => [
@@ -75,6 +76,7 @@ $navGroups = [
         ['/webhooks', __('Webhooks nav'), 'zap'],
         ['/api-export', __('Api export nav'), 'send'],
         ['/features', __('Features nav'), 'sliders'],
+        ['/quality', __('Quality nav'), 'clipboard'],
     ],
     __('System nav') => array_values(array_filter([
         ['/settings/currency', __('Settings'), 'settings'],
@@ -101,7 +103,9 @@ if ($user && ($menuPaths = \App\MenuPreferences::get()) !== null) {
 <link rel="apple-touch-icon" href="<?= e(base_url('assets/img/logo-icon-180.png')) ?>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="<?= e(base_url('assets/app.css')) ?>?v=20261106a">
+<link rel="stylesheet" href="<?= e(base_url('assets/app.css')) ?>?v=20261205b">
+<link rel="stylesheet" href="<?= e(base_url('assets/app-polish.css')) ?>?v=20261206f">
+<link rel="stylesheet" href="<?= e(base_url('assets/workbench.css')) ?>?v=20261206f">
 <?php if ($user): ?>
 <meta id="csrf" data-token="<?= e(csrf_token()) ?>">
 
@@ -182,8 +186,14 @@ window.APP_BASE = <?= json_encode(rtrim($GLOBALS['config']['base_url'] ?? '', '/
 window.APP_LANG = <?= json_encode($lang) ?>;
 window.APP_I18N = <?= json_encode([
     'AI working'=>__('AI working'),'AI empty'=>__('AI empty'),'AI applied'=>__('AI applied'),'AI unavailable'=>__('AI unavailable'),
+    'AI card working'=>__('AI card working'),'AI card ready'=>__('AI card ready'),'AI card applied'=>__('AI card applied'),
+    'AI batch stopping'=>__('AI batch stopping'),'AI batch select first'=>__('AI batch select first'),'AI batch max products'=>__('AI batch max products'),
+    'AI batch generating'=>__('AI batch generating'),'AI batch draft created'=>__('AI batch draft created'),'AI batch progress'=>__('AI batch progress'),
+    'AI batch stopped'=>__('AI batch stopped'),'AI batch review note'=>__('AI batch review note'),
+    'Name'=>__('Name'),'Short description'=>__('Short description'),'Description'=>__('Description'),'Meta title'=>__('Meta title'),'Meta description'=>__('Meta description'),'Tags'=>__('Tags'),
     'Selected' => __('Selected'),
     'categories stat' => __('categories stat'),
+    'Mapping visible count' => __('Mapping visible count'),
     'products stat' => __('products stat'),
     'in stock stat' => __('in stock stat'),
     'brands stat' => __('brands stat'),
@@ -239,7 +249,7 @@ window.APP_I18N = <?= json_encode([
     'Reset filters' => __('Reset filters'),
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
 </script>
-<script src="<?= e(base_url('assets/app.js')) ?>?v=20261106a"></script>
+<script src="<?= e(base_url('assets/app.js')) ?>?v=20261206a"></script>
 <?php if ($user): ?>
 <script>
 (function(){

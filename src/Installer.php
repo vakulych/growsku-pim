@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS `suppliers` (
   `source_url` VARCHAR(1000) NULL,
   `source_filename` VARCHAR(255) NULL,
   `stored_filename` VARCHAR(255) NULL,
+  `field_mapping` TEXT NULL,
   `format` VARCHAR(32) NULL,
   `markup_percent` DECIMAL(8,3) NOT NULL DEFAULT 0,
   `sync_interval_hours` INT UNSIGNED NULL,
@@ -163,6 +164,7 @@ CREATE TABLE IF NOT EXISTS `export_jobs` (
   `format` VARCHAR(16) NOT NULL,
   `source` VARCHAR(24) NULL,
   `supplier_id` INT UNSIGNED NULL,
+  `marketplace` VARCHAR(40) NOT NULL DEFAULT 'generic',
   `marketplace` VARCHAR(32) NOT NULL DEFAULT 'generic',
   `available_only` TINYINT(1) NOT NULL DEFAULT 0,
   `filename` VARCHAR(255) NOT NULL,
@@ -221,8 +223,12 @@ CREATE TABLE IF NOT EXISTS `currency_rates_snapshot` (
 CREATE TABLE IF NOT EXISTS `sync_logs` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `supplier_id` INT UNSIGNED NULL,
-  `status` ENUM('running','success','error') NOT NULL DEFAULT 'running',
+  `status` ENUM('running','success','error','review','rejected') NOT NULL DEFAULT 'running',
   `message` TEXT NULL,
+  `preview_filename` VARCHAR(255) NULL,
+  `preview_source_filename` VARCHAR(255) NULL,
+  `preview_source_name` VARCHAR(255) NULL,
+  `preview_summary` MEDIUMTEXT NULL,
   `products_count` INT UNSIGNED NOT NULL DEFAULT 0,
   `categories_count` INT UNSIGNED NOT NULL DEFAULT 0,
   `started_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -246,6 +252,22 @@ CREATE TABLE IF NOT EXISTS `product_history` (
   KEY `k_hist_supplier`(`supplier_id`,`created_at`),
   CONSTRAINT `fk_hist_product` FOREIGN KEY(`product_id`) REFERENCES `products`(`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_hist_supplier` FOREIGN KEY(`supplier_id`) REFERENCES `suppliers`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `inventory_snapshots` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `product_id` INT UNSIGNED NOT NULL,
+  `supplier_id` INT UNSIGNED NOT NULL,
+  `snapshot_date` DATE NOT NULL,
+  `quantity` INT NOT NULL DEFAULT 0,
+  `available` TINYINT(1) NOT NULL DEFAULT 0,
+  `captured_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY(`id`),
+  UNIQUE KEY `uq_inventory_product_day`(`product_id`,`snapshot_date`),
+  KEY `k_inventory_supplier_day`(`supplier_id`,`snapshot_date`),
+  KEY `k_inventory_date`(`snapshot_date`),
+  CONSTRAINT `fk_inventory_product` FOREIGN KEY(`product_id`) REFERENCES `products`(`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_inventory_supplier` FOREIGN KEY(`supplier_id`) REFERENCES `suppliers`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `pricing_rules` (
@@ -312,6 +334,7 @@ CREATE TABLE IF NOT EXISTS `product_drafts` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `product_id` INT UNSIGNED NOT NULL,
   `user_id` INT UNSIGNED NULL,
+  `source` VARCHAR(16) NOT NULL DEFAULT 'manual',
   `status` ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
   `payload` MEDIUMTEXT NOT NULL,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -337,12 +360,20 @@ CREATE TABLE IF NOT EXISTS `webhook_deliveries` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `webhook_id` INT UNSIGNED NOT NULL,
   `event` VARCHAR(80) NOT NULL,
+  `delivery_id` VARCHAR(48) NULL,
+  `payload` MEDIUMTEXT NULL,
   `status_code` INT NULL,
   `ok` TINYINT(1) NOT NULL DEFAULT 0,
   `error` TEXT NULL,
+  `attempts` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  `next_retry_at` DATETIME NULL,
+  `locked_until` DATETIME NULL,
+  `response_snippet` VARCHAR(500) NULL,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY(`id`),
   KEY `k_delivery_webhook`(`webhook_id`,`created_at`),
+  UNIQUE KEY `uq_webhook_delivery`(`delivery_id`),
+  KEY `k_webhook_retry`(`ok`,`next_retry_at`,`locked_until`,`id`),
   CONSTRAINT `fk_delivery_webhook` FOREIGN KEY(`webhook_id`) REFERENCES `webhooks`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -353,6 +384,7 @@ CREATE TABLE IF NOT EXISTS `api_destinations` (
   `auth_header` VARCHAR(120) NULL DEFAULT 'Authorization',
   `auth_token` VARCHAR(500) NULL,
   `supplier_id` INT UNSIGNED NULL,
+  `marketplace` VARCHAR(40) NOT NULL DEFAULT 'generic',
   `available_only` TINYINT(1) NOT NULL DEFAULT 1,
   `is_active` TINYINT(1) NOT NULL DEFAULT 1,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -447,6 +479,12 @@ SQL;
     private static function migrateExistingSchema(): void
     {
         $adds = [
+            ['sync_logs', 'preview_filename', "ALTER TABLE `sync_logs` ADD COLUMN `preview_filename` VARCHAR(255) NULL AFTER `message`"],
+            ['sync_logs', 'preview_source_filename', "ALTER TABLE `sync_logs` ADD COLUMN `preview_source_filename` VARCHAR(255) NULL AFTER `preview_filename`"],
+            ['sync_logs', 'preview_source_name', "ALTER TABLE `sync_logs` ADD COLUMN `preview_source_name` VARCHAR(255) NULL AFTER `preview_source_filename`"],
+            ['sync_logs', 'preview_summary', "ALTER TABLE `sync_logs` ADD COLUMN `preview_summary` MEDIUMTEXT NULL AFTER `preview_source_name`"],
+            ['suppliers', 'field_mapping', "ALTER TABLE `suppliers` ADD COLUMN `field_mapping` TEXT NULL AFTER `stored_filename`"],
+            ['product_drafts', 'source', "ALTER TABLE `product_drafts` ADD COLUMN `source` VARCHAR(16) NOT NULL DEFAULT 'manual' AFTER `user_id`"],
             ['suppliers', 'source_url',          "ALTER TABLE `suppliers` ADD COLUMN `source_url` VARCHAR(1000) NULL AFTER `name`"],
             ['suppliers', 'markup_percent',     "ALTER TABLE `suppliers` ADD COLUMN `markup_percent` DECIMAL(8,3) NOT NULL DEFAULT 0 AFTER `format`"],
             ['suppliers', 'sync_interval_hours',"ALTER TABLE `suppliers` ADD COLUMN `sync_interval_hours` INT UNSIGNED NULL AFTER `markup_percent`"],
@@ -509,6 +547,7 @@ SQL;
             ['export_jobs', 'updated_at',       "ALTER TABLE `export_jobs` ADD COLUMN `updated_at` DATETIME NULL AFTER `created_at`"],
             ['products', 'merged_into_id',     "ALTER TABLE `products` ADD COLUMN `merged_into_id` INT UNSIGNED NULL AFTER `is_deleted`"],
             ['api_destinations', 'payload_mode', "ALTER TABLE `api_destinations` ADD COLUMN `payload_mode` VARCHAR(8) NOT NULL DEFAULT 'diff' AFTER `available_only`"],
+            ['api_destinations', 'marketplace', "ALTER TABLE `api_destinations` ADD COLUMN `marketplace` VARCHAR(40) NOT NULL DEFAULT 'generic' AFTER `supplier_id`"],
             ['api_destinations', 'include_wholesale', "ALTER TABLE `api_destinations` ADD COLUMN `include_wholesale` TINYINT(1) NOT NULL DEFAULT 0 AFTER `payload_mode`"],
             ['api_destinations', 'send_removed', "ALTER TABLE `api_destinations` ADD COLUMN `send_removed` TINYINT(1) NOT NULL DEFAULT 1 AFTER `include_wholesale`"],
             ['api_destinations', 'secret', "ALTER TABLE `api_destinations` ADD COLUMN `secret` VARCHAR(191) NULL AFTER `auth_token`"],
@@ -528,6 +567,12 @@ SQL;
             ['api_export_log', 'delivery_id', "ALTER TABLE `api_export_log` ADD COLUMN `delivery_id` VARCHAR(48) NULL AFTER `event`"],
             ['api_export_log', 'attempts', "ALTER TABLE `api_export_log` ADD COLUMN `attempts` TINYINT UNSIGNED NOT NULL DEFAULT 1 AFTER `duration_ms`"],
             ['api_export_log', 'response_snippet', "ALTER TABLE `api_export_log` ADD COLUMN `response_snippet` VARCHAR(600) NULL AFTER `error`"],
+            ['webhook_deliveries', 'delivery_id', "ALTER TABLE `webhook_deliveries` ADD COLUMN `delivery_id` VARCHAR(48) NULL AFTER `event`"],
+            ['webhook_deliveries', 'payload', "ALTER TABLE `webhook_deliveries` ADD COLUMN `payload` MEDIUMTEXT NULL AFTER `delivery_id`"],
+            ['webhook_deliveries', 'attempts', "ALTER TABLE `webhook_deliveries` ADD COLUMN `attempts` SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER `ok`"],
+            ['webhook_deliveries', 'next_retry_at', "ALTER TABLE `webhook_deliveries` ADD COLUMN `next_retry_at` DATETIME NULL AFTER `attempts`"],
+            ['webhook_deliveries', 'locked_until', "ALTER TABLE `webhook_deliveries` ADD COLUMN `locked_until` DATETIME NULL AFTER `next_retry_at`"],
+            ['webhook_deliveries', 'response_snippet', "ALTER TABLE `webhook_deliveries` ADD COLUMN `response_snippet` VARCHAR(500) NULL AFTER `error`"],
             ['users', 'avatar_path',           "ALTER TABLE `users` ADD COLUMN `avatar_path` VARCHAR(255) NULL AFTER `full_name`"],
         ];
         foreach ($adds as [$table, $column, $sql]) {
@@ -535,6 +580,13 @@ SQL;
                 DB::pdo()->exec($sql);
                 if ($table==='products' && $column==='params_edited') DB::q('UPDATE products SET params_edited=1 WHERE is_edited=1');
             }
+        }
+        $syncStatus = DB::fetch('SELECT COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME="sync_logs" AND COLUMN_NAME="status"');
+        if ($syncStatus && (!str_contains((string)$syncStatus['COLUMN_TYPE'], "'review'") || !str_contains((string)$syncStatus['COLUMN_TYPE'], "'rejected'"))) {
+            DB::pdo()->exec("ALTER TABLE `sync_logs` MODIFY `status` ENUM('running','success','error','review','rejected') NOT NULL DEFAULT 'running'");
+        }
+        if (!self::indexExists('sync_logs', 'k_sync_review')) {
+            DB::pdo()->exec("ALTER TABLE `sync_logs` ADD KEY `k_sync_review` (`status`,`supplier_id`,`started_at`)");
         }
         if (self::columnIsNotNull('api_export_state', 'last_sent_at')) {
             DB::pdo()->exec("ALTER TABLE `api_export_state` MODIFY `last_sent_at` DATETIME NULL");
@@ -553,6 +605,12 @@ SQL;
         }
         if (!self::indexExists('products', 'k_product_merge')) {
             DB::pdo()->exec("ALTER TABLE `products` ADD KEY `k_product_merge` (`merged_into_id`)");
+        }
+        if (!self::indexExists('webhook_deliveries', 'uq_webhook_delivery')) {
+            DB::pdo()->exec("ALTER TABLE `webhook_deliveries` ADD UNIQUE KEY `uq_webhook_delivery` (`delivery_id`)");
+        }
+        if (!self::indexExists('webhook_deliveries', 'k_webhook_retry')) {
+            DB::pdo()->exec("ALTER TABLE `webhook_deliveries` ADD KEY `k_webhook_retry` (`ok`,`next_retry_at`,`locked_until`,`id`)");
         }
     }
 

@@ -8,18 +8,53 @@
     <?php if ($notice): ?><div class="alert alert-ok"><?= e($notice) ?></div><?php endif; ?>
     <?php if ($error):  ?><div class="alert alert-error"><?= e($error) ?></div><?php endif; ?>
 
+    <?php if (!empty($reviews)): ?>
+    <div class="card import-review-queue">
+        <h2><?= e(__('Import review queue')) ?> <span class="count-pill"><?= count($reviews) ?></span></h2>
+        <p class="muted"><?= e(__('Import review explanation')) ?></p>
+        <?php foreach ($reviews as $review): $summary=$review['summary']; ?>
+            <section class="import-review-item">
+                <div class="page-head"><h3><?= e($review['supplier_name'] ?: __('Supplier')) ?></h3><span class="mono">#<?= (int)$review['id'] ?> · <?= e($review['started_at']) ?></span></div>
+                <?php if (in_array('first_import', $summary['reasons'] ?? [], true)): ?><p class="muted"><?= e(__('First supplier import review')) ?></p><?php endif; ?>
+                <div class="import-review-stats">
+                    <span><?= e(__('Current products')) ?>: <b><?= (int)($summary['existing_products']??0) ?></b></span>
+                    <span><?= e(__('Incoming products')) ?>: <b><?= (int)($summary['incoming_products']??0) ?></b></span>
+                    <span><?= e(__('Matched products')) ?>: <b><?= (int)($summary['matched_products']??0) ?></b></span>
+                    <span><?= e(__('New products')) ?>: <b><?= (int)($summary['new_products']??0) ?></b></span>
+                    <span><?= e(__('Products omitted')) ?>: <b><?= (int)($summary['missing_products']??0) ?> (<?= e($summary['missing_products_percent']??0) ?>%)</b></span>
+                    <span><?= e(__('Prices missing')) ?>: <b><?= (int)($summary['missing_prices']??0) ?></b></span>
+                    <span><?= e(__('Large price changes')) ?>: <b><?= (int)($summary['large_price_changes']??0) ?></b></span>
+                    <span><?= e(__('Stock and availability conflicts')) ?>: <b><?= (int)($summary['stock_mismatches']??0) ?></b></span>
+                </div>
+                <?php if (!empty($summary['price_change_samples'])): ?>
+                    <div class="table-wrap"><table class="mini-table"><tr><th><?= e(__('External ID')) ?></th><th><?= e(__('Name')) ?></th><th><?= e(__('Price')) ?></th><th><?= e(__('New price')) ?></th><th><?= e(__('Change')) ?></th></tr>
+                    <?php foreach(array_slice($summary['price_change_samples'],0,8) as $change): ?><tr><td class="mono"><?= e($change['external_id']) ?></td><td><?= e($change['name']) ?></td><td><?= e($change['old']) ?></td><td><?= e($change['new']) ?></td><td><?= e($change['change_percent']) ?>%</td></tr><?php endforeach; ?></table></div>
+                <?php endif; ?>
+                <?php if (!empty($summary['stock_mismatch_samples'])): ?><div class="table-wrap"><table class="mini-table"><tr><th><?= e(__('External ID')) ?></th><th><?= e(__('Name')) ?></th><th><?= e(__('Available')) ?></th><th><?= e(__('Quantity')) ?></th></tr>
+                    <?php foreach(array_slice($summary['stock_mismatch_samples'],0,8) as $mismatch): ?><tr><td class="mono"><?= e($mismatch['external_id']) ?></td><td><?= e($mismatch['name']) ?></td><td><?= e($mismatch['available']?__('Available state yes'):__('Available state no')) ?></td><td><?= e($mismatch['quantity']) ?></td></tr><?php endforeach; ?></table></div><?php endif; ?>
+                <?php if (!empty($summary['missing_product_samples'])): ?><div class="table-wrap"><table class="mini-table"><tr><th><?= e(__('Products omitted')) ?></th><th><?= e(__('Name')) ?></th></tr>
+                    <?php foreach(array_slice($summary['missing_product_samples'],0,8) as $missing): ?><tr><td class="mono"><?= e($missing['external_id']) ?></td><td><?= e($missing['name']) ?></td></tr><?php endforeach; ?></table></div><?php endif; ?>
+                <div class="import-review-actions">
+                    <form method="post" action="<?= e(base_url('/suppliers/imports/'.(int)$review['id'].'/apply')) ?>" onsubmit="return confirm('<?= e(__('Import apply confirm')) ?>')"><input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>"><button class="btn btn-primary"><?= e(__('Apply import')) ?></button></form>
+                    <form method="post" action="<?= e(base_url('/suppliers/imports/'.(int)$review['id'].'/reject')) ?>" onsubmit="return confirm('<?= e(__('Import reject confirm')) ?>')"><input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>"><button class="btn btn-danger"><?= e(__('Reject import')) ?></button></form>
+                </div>
+            </section>
+        <?php endforeach; ?>
+    </div>
+    <?php endif; ?>
+
     <div class="card">
-        <h2><?= e(__('Upload new XML')) ?></h2>
+        <h2><?= e(__('Add supplier feed')) ?></h2>
         <form method="post" action="<?= e(base_url('/suppliers/upload')) ?>" enctype="multipart/form-data" class="form-row">
             <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
             <label class="grow"><?= e(__('Supplier name')) ?>
                 <input type="text" name="name" required placeholder="<?= e(__('Supplier name placeholder')) ?>">
             </label>
-            <label class="grow2"><?= e(__('XML URL')) ?>
-                <input type="url" name="source_url" placeholder="https://supplier.com/catalog.xml">
+            <label class="grow2"><?= e(__('Supplier feed URL')) ?>
+                <input type="url" name="source_url" placeholder="https://supplier.com/catalog.csv">
             </label>
-            <label class="file-col"><?= e(__('XML file')) ?>
-                <input type="file" name="xml" accept=".xml,application/xml,text/xml">
+            <label class="file-col"><?= e(__('Supplier feed file')) ?>
+                <input type="file" name="xml" accept=".xml,.csv,.json,.xlsx,.txt,application/xml,text/xml,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
             </label>
             <label class="narrow"><?= e(__('Supplier markup')) ?>
                 <input type="text" name="markup_percent" value="0" placeholder="15">
@@ -29,7 +64,7 @@
             </label>
             <button type="submit" class="btn btn-primary"><?= e(__('Upload and process')) ?></button>
         </form>
-        <p class="help-text"><?= e(__('Upload XML help')) ?></p>
+        <p class="help-text"><?= e(__('Supplier feed help')) ?></p>
     </div>
 
     <div class="card">
@@ -50,12 +85,13 @@
                     <td>
                         <input form="<?= e($formId) ?>" class="cell-input" type="text" name="name" value="<?= e($s['name']) ?>">
                         <a href="<?= e(base_url('/catalog?supplier=' . (int)$s['id'])) ?>"><?= e(__('Open catalog')) ?></a>
+                        <a href="<?= e(base_url('/suppliers/' . (int)$s['id'] . '/mapping')) ?>"><?= e(__('Map feed fields')) ?></a>
                     </td>
                     <td><?= (int)$s['categories_count'] ?></td>
                     <td><?= (int)$s['products_count'] ?></td>
                     <td><?= e($s['format']) ?></td>
                     <td>
-                        <input form="<?= e($formId) ?>" class="cell-input" type="url" name="source_url" value="<?= e($s['source_url']) ?>" placeholder="<?= e(__('XML URL')) ?>">
+                        <input form="<?= e($formId) ?>" class="cell-input" type="url" name="source_url" value="<?= e($s['source_url']) ?>" placeholder="<?= e(__('Supplier feed URL')) ?>">
                         <div class="mono"><?= e($s['source_filename']) ?></div>
                     </td>
                     <td><input form="<?= e($formId) ?>" class="cell-input small" type="text" name="markup_percent" value="<?= e($s['markup_percent']) ?>"></td>
