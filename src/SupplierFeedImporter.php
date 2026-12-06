@@ -28,7 +28,7 @@ final class SupplierFeedImporter
         'price_rrc_UAH' => ['pricerrcuah','rrcuah','ррцгрн'],
     ];
 
-    public function parseFile(string $path, array $mapping = []): array
+    public function parseFile(string $path, array $mapping = [], ?callable $progress = null): array
     {
         $this->customHeaders = [];
         foreach ($mapping as $field => $header) {
@@ -41,22 +41,22 @@ final class SupplierFeedImporter
         fclose($in);
         $sample = preg_replace('/^\xEF\xBB\xBF/', '', $sample) ?? $sample;
         $first = ltrim($sample);
-        if (str_starts_with($first, '<')) $this->result = (new XmlImporter())->parseFile($path);
-        elseif (str_starts_with($sample, "PK")) $this->result = $this->parseXlsx($path);
-        elseif (str_starts_with($first, '{') || str_starts_with($first, '[')) $this->result = $this->parseJson($path);
-        else $this->result = $this->parseCsv($path, $sample);
+        if (str_starts_with($first, '<')) $this->result = (new XmlImporter())->parseFile($path, $progress);
+        elseif (str_starts_with($sample, "PK")) $this->result = $this->parseXlsx($path, $progress);
+        elseif (str_starts_with($first, '{') || str_starts_with($first, '[')) $this->result = $this->parseJson($path, $progress);
+        else $this->result = $this->parseCsv($path, $sample, $progress);
         return $this->result;
     }
 
     /** Persist the normalized payload through the existing XML/catalog writer. */
-    public function persist(int $supplierId): array
+    public function persist(int $supplierId, ?callable $progress = null): array
     {
         if (empty($this->result['products']) || !is_array($this->result['products'])) {
             throw new \RuntimeException(__('Import has no products'));
         }
         $writer = new XmlImporter();
         $writer->result = $this->result;
-        return $writer->persist($supplierId);
+        return $writer->persist($supplierId, $progress);
     }
 
     public function headers(string $path): array
@@ -89,17 +89,17 @@ final class SupplierFeedImporter
         return array_slice(array_values(array_unique(array_filter(array_map(static fn($v)=>trim((string)$v),$header),static fn($v)=>$v!==''))),0,100);
     }
 
-    private function parseJson(string $path): array
+    private function parseJson(string $path, ?callable $progress = null): array
     {
         $json = file_get_contents($path);
         $data = is_string($json) ? json_decode($json, true) : null;
         if (!is_array($data) || json_last_error() !== JSON_ERROR_NONE) throw new \RuntimeException(__('Invalid JSON supplier feed'));
         $rows = $this->findRows($data);
         if (!$rows) throw new \RuntimeException(__('No products in supplier feed'));
-        return $this->normalize($rows, 'JSON');
+        return $this->normalize($rows, 'JSON', $progress);
     }
 
-    private function parseXlsx(string $path): array
+    private function parseXlsx(string $path, ?callable $progress = null): array
     {
         $rows=$this->xlsxRows($path);
         if(count($rows)<2) throw new \RuntimeException(__('No products in supplier feed'));
@@ -110,7 +110,7 @@ final class SupplierFeedImporter
             foreach($header as $i=>$key) if($key!=='') $record[$key]=$row[$i]??'';
             $records[]=$record;
         }
-        return $this->normalize($records,'XLSX');
+        return $this->normalize($records,'XLSX',$progress);
     }
 
     /** Read the first worksheet while enforcing a bound on expanded ZIP size. */
@@ -208,7 +208,7 @@ final class SupplierFeedImporter
         return array_is_list($data) ? $data : [];
     }
 
-    private function parseCsv(string $path, string $sample): array
+    private function parseCsv(string $path, string $sample, ?callable $progress = null): array
     {
         $lines = preg_split('/\r\n|\n|\r/', $sample) ?: [];
         $headerLine = (string)($lines[0] ?? '');
@@ -223,21 +223,24 @@ final class SupplierFeedImporter
         $header = fgetcsv($fh, 0, $delimiter);
         if (!$header) { fclose($fh); throw new \RuntimeException(__('Supplier feed has no header')); }
         $header[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string)$header[0]) ?? (string)$header[0];
-        $rows = [];
-        while (($cells = fgetcsv($fh, 0, $delimiter)) !== false) {
-            if (count($cells) === 1 && trim((string)$cells[0]) === '') continue;
-            $row = [];
-            foreach ($header as $i => $key) if (trim((string)$key) !== '') $row[(string)$key] = $cells[$i] ?? '';
-            $rows[] = $row;
-        }
-        fclose($fh);
-        if (!$rows) throw new \RuntimeException(__('No products in supplier feed'));
-        return $this->normalize($rows, 'CSV');
+        $rows = (static function () use ($fh, $header, $delimiter): \Generator {
+            try {
+                while (($cells = fgetcsv($fh, 0, $delimiter)) !== false) {
+                    if (count($cells) === 1 && trim((string)$cells[0]) === '') continue;
+                    $row = [];
+                    foreach ($header as $i => $key) if (trim((string)$key) !== '') $row[(string)$key] = $cells[$i] ?? '';
+                    yield $row;
+                }
+            } finally { fclose($fh); }
+        })();
+        return $this->normalize($rows, 'CSV', $progress);
     }
 
-    private function normalize(array $rows, string $format): array
+    private function normalize(iterable $rows, string $format, ?callable $progress = null): array
     {
         $products = []; $categories = []; $seenCategories = [];
+        $done = 0;
+        $total = is_countable($rows) ? count($rows) : 0;
         foreach ($rows as $row) {
             if (!is_array($row)) continue;
             $values = [];
@@ -292,6 +295,8 @@ final class SupplierFeedImporter
                 '_params_present'=>false,
                 'images'=>$images,'params'=>[],
             ];
+            $done++;
+            if ($progress && ($done % 250 === 0 || ($total > 0 && $done === $total))) $progress($done, $total);
         }
         if (!$products) throw new \RuntimeException(__('No products in supplier feed'));
         return ['format'=>$format,'categories'=>$categories,'products'=>$products];

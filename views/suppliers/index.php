@@ -8,6 +8,54 @@
     <?php if ($notice): ?><div class="alert alert-ok"><?= e($notice) ?></div><?php endif; ?>
     <?php if ($error):  ?><div class="alert alert-error"><?= e($error) ?></div><?php endif; ?>
 
+    <section class="card supplier-jobs" id="supplier-import-jobs" data-url="<?= e(base_url('/suppliers/jobs')) ?>">
+        <div class="page-head"><div><h2>Імпорт прайсів</h2><p class="muted">Додавання та оновлення проходять у фоні — можна не чекати на цій сторінці.</p></div></div>
+        <div class="supplier-job-list" data-job-list>
+            <?php if (empty($jobs)): ?><div class="empty" data-job-empty>Черга поки порожня.</div><?php endif; ?>
+            <?php foreach ($jobs as $job): ?>
+                <div class="supplier-job-row is-<?= e($job['status']) ?>" data-job-id="<?= (int)$job['id'] ?>">
+                    <div class="supplier-job-main"><strong><?= e($job['supplier_name'] ?: 'Поставщик') ?></strong><span><?= e($job['message'] ?: $job['stage']) ?></span></div>
+                    <div class="supplier-job-status <?= e('is-' . $job['status']) ?>"><?= e(['queued'=>'У черзі','running'=>'Виконується','review'=>'Потрібна перевірка','success'=>'Завершено','error'=>'Помилка'][$job['status']] ?? $job['status']) ?></div>
+                    <div class="supplier-job-meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= (int)$job['progress'] ?>"><i style="width:<?= (int)$job['progress'] ?>%"></i></div>
+                    <b class="supplier-job-percent"><?= (int)$job['progress'] ?>%</b>
+                </div>
+            <?php endforeach; ?>
+        </div>
+    </section>
+
+    <script>
+    (() => {
+      const root = document.getElementById('supplier-import-jobs');
+      if (!root) return;
+      const list = root.querySelector('[data-job-list]');
+      const labels = {queued:'У черзі',running:'Виконується',review:'Потрібна перевірка',success:'Завершено',error:'Помилка'};
+      const draw = items => {
+        list.replaceChildren();
+        if (!items.length) { const empty=document.createElement('div'); empty.className='empty'; empty.textContent='Черга поки порожня.'; list.append(empty); return; }
+        items.forEach(job => {
+          const row=document.createElement('div'); row.className='supplier-job-row is-'+job.status;
+          const main=document.createElement('div'); main.className='supplier-job-main';
+          const name=document.createElement('strong'); name.textContent=job.supplier_name || 'Поставщик';
+          const message=document.createElement('span'); message.textContent=job.message || job.stage || '';
+          main.append(name,message);
+          const status=document.createElement('div'); status.className='supplier-job-status is-'+job.status; status.textContent=labels[job.status] || job.status;
+          const meter=document.createElement('div'); meter.className='supplier-job-meter'; meter.setAttribute('role','progressbar'); meter.setAttribute('aria-valuemin','0'); meter.setAttribute('aria-valuemax','100'); meter.setAttribute('aria-valuenow',String(job.progress));
+          const fill=document.createElement('i'); fill.style.width=Math.max(0,Math.min(100,Number(job.progress)||0))+'%'; meter.append(fill);
+          const pct=document.createElement('b'); pct.className='supplier-job-percent'; pct.textContent=(Number(job.progress)||0)+'%';
+          row.append(main,status,meter,pct); list.append(row);
+        });
+        return items.some(job => ['queued','running'].includes(job.status));
+      };
+      let timer=null;
+      const refresh = () => fetch(root.dataset.url,{credentials:'same-origin',headers:{'Accept':'application/json'}}).then(r=>r.ok?r.json():null).then(data=>{
+        if(!data||!Array.isArray(data.items)) return;
+        if(draw(data.items)){ if(timer===null) timer=window.setInterval(refresh,3000); }
+        else if(timer!==null){ window.clearInterval(timer); timer=null; }
+      }).catch(()=>{});
+      if (root.querySelector('.supplier-job-row.is-queued, .supplier-job-row.is-running')) timer=window.setInterval(refresh,3000);
+    })();
+    </script>
+
     <?php if (!empty($reviews)): ?>
     <div class="card import-review-queue">
         <h2><?= e(__('Import review queue')) ?> <span class="count-pill"><?= count($reviews) ?></span></h2>

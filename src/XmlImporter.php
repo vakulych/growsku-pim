@@ -7,8 +7,16 @@ final class XmlImporter
 {
     public array $result = ['format' => '', 'categories' => [], 'products' => []];
 
-    public function parseFile(string $path): array
+    public function parseFile(string $path, ?callable $progress = null): array
     {
+        if (class_exists(\XMLReader::class)) {
+            $streamed = $this->parseStreamedFile($path, $progress);
+            if ($streamed !== null) {
+                $this->result = $streamed;
+                return $this->result;
+            }
+        }
+
         libxml_use_internal_errors(true);
 
         $xml  = simplexml_load_file($path, \SimpleXMLElement::class, LIBXML_NOCDATA | LIBXML_NONET | LIBXML_BIGLINES);
@@ -23,7 +31,7 @@ final class XmlImporter
         $xp  = new \DOMXPath($doc);
 
         $categories = $this->parseCategories($xp);
-        $products   = $this->parseProducts($xp);
+        $products   = $this->parseProducts($xp, $progress);
 
         if (!$products) {
             $tdb = $this->parseTdb($xp);
@@ -42,6 +50,76 @@ final class XmlImporter
         $this->result['categories'] = $categories;
         $this->result['products']   = $products;
         return $this->result;
+    }
+
+    /** Parse common product XML feeds one product node at a time without building a full DOM tree. */
+    private function parseStreamedFile(string $path, ?callable $progress): ?array
+    {
+        libxml_use_internal_errors(true);
+        libxml_clear_errors();
+        $reader = new \XMLReader();
+        if (!$reader->open($path, null, LIBXML_NONET | LIBXML_COMPACT | LIBXML_BIGLINES)) return null;
+
+        $categories = [];
+        $products = [];
+        $stack = [];
+        $done = 0;
+        $format = 'YML/MMA';
+        try {
+            while ($reader->read()) {
+                if ($reader->nodeType === \XMLReader::END_ELEMENT) {
+                    array_pop($stack);
+                    continue;
+                }
+                if ($reader->nodeType !== \XMLReader::ELEMENT) continue;
+
+                $name = strtolower($reader->localName);
+                $parent = strtolower((string)($stack ? end($stack) : ''));
+                if ($name === 'category' && in_array($parent, ['categories','catalog'], true)) {
+                    $node = $reader->expand();
+                    if ($node instanceof \DOMElement) {
+                        $id = trim($node->getAttribute('id'));
+                        $parentId = trim($node->getAttribute('parentId') ?: $node->getAttribute('parentID'));
+                        $nameTag = '';
+                        $idTag = '';
+                        $parentTag = '';
+                        foreach ($node->childNodes as $child) {
+                            if (!$child instanceof \DOMElement) continue;
+                            if ($child->localName === 'name') $nameTag = trim((string)$child->textContent);
+                            elseif ($child->localName === 'id') $idTag = trim((string)$child->textContent);
+                            elseif ($child->localName === 'parentId') $parentTag = trim((string)$child->textContent);
+                        }
+                        $id = $id !== '' ? $id : $idTag;
+                        $categoryName = $nameTag !== '' ? $nameTag : trim((string)$node->textContent);
+                        if ($id !== '') $categories[] = ['id'=>$id,'parentID'=>$parentId ?: ($parentTag ?: '0'),'name'=>$categoryName];
+                    }
+                }
+
+                $isOffer = $parent === 'offers' && $name === 'offer';
+                $isProduct = in_array($parent, ['products','items'], true) && $name === 'item';
+                if ($isOffer || $isProduct) {
+                    $node = $reader->expand();
+                    if ($node instanceof \DOMElement) {
+                        $products[] = $this->buildProduct($node);
+                        $done++;
+                        if ($progress && $done % 250 === 0) $progress($done, 0);
+                    }
+                }
+
+                if (!$reader->isEmptyElement) $stack[] = $name;
+            }
+            $errors = libxml_get_errors();
+            if ($errors) {
+                $message = trim((string)$errors[0]->message);
+                throw new \RuntimeException(__('Invalid XML') . $message);
+            }
+        } finally {
+            $reader->close();
+            libxml_clear_errors();
+        }
+        if (!$products) return null; // uncommon legacy feed: use the complete compatibility parser below
+        if ($progress && $done % 250 !== 0) $progress($done, 0);
+        return ['format'=>$format,'categories'=>$categories,'products'=>$products];
     }
 
     private function parseCategories(\DOMXPath $xp): array
@@ -66,7 +144,7 @@ final class XmlImporter
         return $cats;
     }
 
-    private function parseProducts(\DOMXPath $xp): array
+    private function parseProducts(\DOMXPath $xp, ?callable $progress = null): array
     {
         $sets = [
             '//offers/offer',
@@ -81,8 +159,12 @@ final class XmlImporter
         $products = [];
         if (!$nodes) return $products;
 
+        $total = $nodes->length;
+        $done = 0;
         foreach ($nodes as $node) {
             $products[] = $this->buildProduct($node);
+            $done++;
+            if ($progress && ($done % 250 === 0 || $done === $total)) $progress($done, $total);
         }
         return $products;
     }
@@ -304,7 +386,7 @@ final class XmlImporter
         return null;
     }
 
-    public function persist(int $supplierId): array
+    public function persist(int $supplierId, ?callable $progress = null): array
     {
         return DB::tx(function () use ($supplierId) {
             $products = $this->result['products'];
@@ -365,11 +447,17 @@ final class XmlImporter
             $paramInsert = DB::pdo()->prepare('INSERT INTO product_params (product_id,name,value,sort) VALUES (?,?,?,?)');
             $historyInsert = DB::pdo()->prepare('INSERT INTO product_history (product_id,supplier_id,field,old_value,new_value,source) VALUES (?,?,?,?,?,?)');
 
+            $productTotal = count($products);
+            $productDone = 0;
             foreach ($products as $p) {
                 $identity = mb_strtolower((string)$p['id'], 'UTF-8');
                 $existing = $existingByExternalId[$identity] ?? null;
                 // Keep manually merged supplier rows archived when the same ID reappears in a feed.
-                if ($existing && !empty($existing['merged_into_id'])) continue;
+                if ($existing && !empty($existing['merged_into_id'])) {
+                    $productDone++;
+                    if ($progress && ($productDone % 100 === 0 || $productDone === $productTotal)) $progress($productDone, $productTotal);
+                    continue;
+                }
 
                 $base = [
                     'supplier_id'          => $supplierId,
@@ -442,6 +530,8 @@ final class XmlImporter
                         $paramInsert->execute([$pid, mb_substr((string)$pr['name'], 0, 191), (string)($pr['value'] ?? ''), $sort++]);
                     }
                 }
+                $productDone++;
+                if ($progress && ($productDone % 100 === 0 || $productDone === $productTotal)) $progress($productDone, $productTotal);
             }
 
             // Products absent from this complete feed remain archived and unavailable.

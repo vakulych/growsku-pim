@@ -109,7 +109,7 @@ if ($user && ($menuPaths = \App\MenuPreferences::get()) !== null) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="<?= e(base_url('assets/app.css')) ?>?v=20261205b">
-<link rel="stylesheet" href="<?= e(base_url('assets/app-polish.css')) ?>?v=20261206f">
+<link rel="stylesheet" href="<?= e(base_url('assets/app-polish.css')) ?>?v=20261206g">
 <link rel="stylesheet" href="<?= e(base_url('assets/workbench.css')) ?>?v=20261206f">
 <link rel="stylesheet" href="<?= e(base_url('assets/studio.css')) ?>?v=20261206s">
 <?php if ($user): ?>

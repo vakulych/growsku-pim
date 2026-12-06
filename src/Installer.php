@@ -242,6 +242,27 @@ CREATE TABLE IF NOT EXISTS `sync_logs` (
   CONSTRAINT `fk_sync_supplier` FOREIGN KEY(`supplier_id`) REFERENCES `suppliers`(`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `supplier_import_jobs` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `supplier_id` INT UNSIGNED NULL,
+  `sync_log_id` BIGINT UNSIGNED NULL,
+  `kind` VARCHAR(24) NOT NULL DEFAULT 'sync',
+  `payload` MEDIUMTEXT NULL,
+  `status` ENUM('queued','running','review','success','error') NOT NULL DEFAULT 'queued',
+  `stage` VARCHAR(32) NOT NULL DEFAULT 'queued',
+  `progress` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  `message` VARCHAR(500) NULL,
+  `heartbeat_at` DATETIME NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `started_at` DATETIME NULL,
+  `finished_at` DATETIME NULL,
+  PRIMARY KEY(`id`),
+  KEY `k_supplier_job_queue`(`status`,`created_at`),
+  KEY `k_supplier_job_supplier`(`supplier_id`,`status`),
+  CONSTRAINT `fk_supplier_job_supplier` FOREIGN KEY(`supplier_id`) REFERENCES `suppliers`(`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_supplier_job_log` FOREIGN KEY(`sync_log_id`) REFERENCES `sync_logs`(`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `product_history` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `product_id` INT UNSIGNED NOT NULL,

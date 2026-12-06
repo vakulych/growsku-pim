@@ -20,6 +20,7 @@ require $root . '/src/XmlImporter.php';
 require $root . '/src/SupplierFeedDownloader.php';
 require $root . '/src/SupplierImportReview.php';
 require $root . '/src/SupplierFeedImporter.php';
+require $root . '/src/SupplierImportQueue.php';
 require $root . '/src/ImageProcessor.php';
 require $root . '/src/Exporter.php';
 require $root . '/src/CurrencyService.php';
@@ -95,6 +96,7 @@ $router->group(function($r) {
     $r->add('POST', '/workflow/ready',           [App\Controllers\WorkflowController::class, 'ready']);
     $r->add('POST', '/workflow/send',            [App\Controllers\WorkflowController::class, 'send']);
     $r->add('GET',  '/suppliers',               [App\Controllers\SuppliersController::class, 'index']);
+    $r->add('GET',  '/suppliers/jobs',          [App\Controllers\SuppliersController::class, 'jobs']);
     $r->add('POST', '/suppliers/upload',        [App\Controllers\SuppliersController::class, 'upload']);
     $r->add('POST', '/suppliers/{id}/delete',   [App\Controllers\SuppliersController::class, 'delete']);
     $r->add('POST', '/suppliers/{id}/reparse',  [App\Controllers\SuppliersController::class, 'reparse']);
