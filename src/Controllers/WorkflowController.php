@@ -13,6 +13,105 @@ final class WorkflowController
 {
     public function __construct(private array $config) {}
 
+    /** Start a focused batch from the current catalog selection. */
+    public function queue(): void
+    {
+        Auth::requireAuth();
+        if (!Auth::can('catalog.edit')) { http_response_code(403); exit('Catalog editing permission required'); }
+        $selection = array_values(array_unique(array_filter(array_map('intval', (array)($_SESSION['selection'] ?? [])), static fn($id) => $id > 0)));
+        $batch = array_slice($selection, 0, 20);
+        if (!$batch) { flash('error', 'Спочатку виберіть товари в каталозі.'); redirect('/catalog'); }
+        $_SESSION['pipeline_selection'] = $batch;
+        $_SESSION['pipeline_index'] = 0;
+        $_SESSION['pipeline_saved'] = [];
+        $tasks = DB::fetchAll("SELECT t.id,t.title,a.target_cards FROM team_daily_tasks t JOIN team_daily_assignments a ON a.task_id=t.id WHERE t.org_id=:org AND t.work_date=CURDATE() AND a.user_id=:uid ORDER BY t.id DESC", ['org'=>(int)Auth::user()['org_id'],'uid'=>(int)Auth::user()['id']]);
+        $destinations = DB::fetchAll('SELECT id,name FROM api_destinations WHERE is_active=1 ORDER BY name');
+        echo view('workflow/queue', ['app_name'=>$this->config['app_name'],'user'=>Auth::user(),'ids'=>$batch,'saved'=>[],'tasks'=>$tasks,'destinations'=>$destinations,'csrf'=>csrf_token(),'canPublish'=>Auth::can('export.manage')]);
+    }
+
+    /** Fetch one card and its characteristics for the pipeline editor. */
+    public function queueProduct(array $args): void
+    {
+        Auth::requireAuth();
+        $id=(int)$args['id']; $ids=array_map('intval',(array)($_SESSION['pipeline_selection']??[]));
+        if (!in_array($id,$ids,true)) json_response(['ok'=>false,'error'=>'Ця картка не входить до поточної черги.'],404);
+        $p=DB::fetch('SELECT p.id,p.name,p.article,p.vendor,p.price,p.old_price,p.currency,p.available,p.quantity,p.short_description,p.description,p.tags,p.meta_title,p.meta_description,p.image,p.category_external_id,p.supplier_id,s.name AS supplier_name,c.name AS category_name FROM effective_products p LEFT JOIN suppliers s ON s.id=p.supplier_id LEFT JOIN categories c ON c.supplier_id=p.supplier_id AND c.external_id=p.category_external_id WHERE p.id=:id AND p.is_deleted=0',['id'=>$id]);
+        if(!$p) json_response(['ok'=>false,'error'=>'Картка більше недоступна.'],404);
+        $p['params']=DB::fetchAll('SELECT name,value FROM product_params WHERE product_id=:id ORDER BY sort,id',['id'=>$id]);
+        $pending=DB::fetch("SELECT id FROM product_drafts WHERE product_id=:id AND status='pending' ORDER BY id DESC LIMIT 1",['id'=>$id]);
+        $p['pending_draft']=!empty($pending);
+        json_response(['ok'=>true,'product'=>$p]);
+    }
+
+    /** Save without navigating away; non-admin edits remain moderated drafts. */
+    public function queueSave(): void
+    {
+        csrf_check(); Auth::requireAuth();
+        if (!Auth::can('catalog.edit')) json_response(['ok'=>false,'error'=>'Недостатньо прав для редагування каталогу.'],403);
+        $id=(int)($_POST['product_id']??0); $ids=array_map('intval',(array)($_SESSION['pipeline_selection']??[]));
+        if($id<1||!in_array($id,$ids,true)) json_response(['ok'=>false,'error'=>'Картка не входить до поточної черги.'],422);
+        $old=DB::fetch('SELECT * FROM products WHERE id=:id AND is_deleted=0',['id'=>$id]);
+        if(!$old) json_response(['ok'=>false,'error'=>'Картка більше недоступна.'],404);
+        $allowed=['name','short_description','description','tags','meta_title','meta_description']; $fields=[];
+        foreach($allowed as $key) if(array_key_exists($key,$_POST)) $fields[$key]=trim((string)$_POST[$key])===''?null:mb_substr(trim((string)$_POST[$key]),0,$key==='description'?60000:($key==='name'?500:($key==='meta_title'?255:($key==='meta_description'?500:20000))));
+        $priceText=str_replace(',','.',trim((string)($_POST['price']??'')));
+        if($priceText!==''&&!is_numeric($priceText)) json_response(['ok'=>false,'error'=>'Ціна має бути числом.'],422);
+        $fields['price']=$priceText===''?null:(float)$priceText;
+        if(trim((string)($fields['name']??$old['name']))==='') json_response(['ok'=>false,'error'=>'Назва товару обов’язкова.'],422);
+        $paramsIn=$_POST['params']??[]; if(!is_array($paramsIn)||count($paramsIn)>80) json_response(['ok'=>false,'error'=>'Некоректний список характеристик.'],422);
+        $params=[]; foreach($paramsIn as $row){if(!is_array($row))continue;$name=trim((string)($row['name']??''));$value=trim((string)($row['value']??''));if($name!=='')$params[]=['name'=>mb_substr($name,0,191),'value'=>mb_substr($value,0,1000)];}
+        $uid=(int)Auth::user()['id'];
+        if(!Auth::isAdmin()) {
+            $fields['is_edited']=1; $payload=$fields; $payload['_pipeline_params']=$params;
+            $draftId=(int)DB::insert('product_drafts',['product_id'=>$id,'user_id'=>$uid,'source'=>'pipeline','payload'=>json_encode($payload,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_INVALID_UTF8_SUBSTITUTE)]);
+            \App\WorkflowService::markChanged($id,$uid,'pipeline_draft');
+            \App\AuditLogger::log('product_draft_create','product',$id,['draft_id'=>$draftId,'source'=>'pipeline','fields'=>array_keys($fields)]);
+            $_SESSION['pipeline_saved'][$id]='draft';
+            json_response(['ok'=>true,'mode'=>'draft','message'=>'Збережено як чернетку на перевірку адміністратору.']);
+        }
+        $fields['is_edited']=1;
+        DB::tx(function()use($id,$fields,$params):void{
+            $old=DB::fetch('SELECT price,old_price,quantity,balance,available,supplier_id FROM products WHERE id=:id FOR UPDATE',['id'=>$id]);
+            DB::update('products',$fields,'id=:id',['id'=>$id]);
+            DB::q('DELETE FROM product_params WHERE product_id=:id',['id'=>$id]);
+            foreach($params as $sort=>$row) DB::insert('product_params',['product_id'=>$id,'name'=>$row['name'],'value'=>$row['value'],'sort'=>$sort]);
+            DB::q('UPDATE products SET params_edited=1 WHERE id=:id',['id'=>$id]);
+            if($old && (string)($old['price']??'')!==(string)($fields['price']??'')) DB::insert('product_history',['product_id'=>$id,'supplier_id'=>(int)$old['supplier_id'],'field'=>'price','old_value'=>$old['price']===null?null:mb_substr((string)$old['price'],0,255),'new_value'=>$fields['price']===null?null:mb_substr((string)$fields['price'],0,255),'source'=>'manual']);
+        });
+        \App\WorkflowService::markChanged($id,$uid,'pipeline_update');
+        \App\AuditLogger::log('product_update','product',$id,['source'=>'pipeline','fields'=>array_keys($fields),'params'=>count($params)]);
+        \App\WebhookService::dispatch('product.updated',['product_id'=>$id,'source'=>'pipeline']);
+        try{(new \App\ExportFeedService($this->config))->rebuildForProduct($id);}catch(\Throwable $e){\App\AuditLogger::log('product_feed_refresh_failed','product',$id,['source'=>'pipeline','error'=>mb_substr($e->getMessage(),0,400)]);}
+        $_SESSION['pipeline_saved'][$id]='saved';
+        json_response(['ok'=>true,'mode'=>'saved','message'=>'Картку збережено.']);
+    }
+
+    /** Review the finished batch, mark it ready and queue API delivery. */
+    public function queueSend(): void
+    {
+        csrf_check(); Auth::requireAuth();
+        if(!Auth::can('export.manage')) json_response(['ok'=>false,'error'=>'Для відправлення потрібне право API-вивантаження.'],403);
+        $ids=array_values(array_unique(array_filter(array_map('intval',(array)($_SESSION['pipeline_selection']??[])),static fn($id)=>$id>0)));
+        if(!$ids) json_response(['ok'=>false,'error'=>'Черга порожня.'],422);
+        $saved=(array)($_SESSION['pipeline_saved']??[]);
+        foreach($ids as $id) if(($saved[$id]??null)!=='saved') json_response(['ok'=>false,'error'=>'Збережіть або дочекайтеся схвалення кожної картки перед відправленням.'],422);
+        $taskId=(int)($_POST['task_id']??0); $destinationId=(int)($_POST['destination_id']??0); $me=Auth::user();
+        $dest=DB::fetch('SELECT * FROM api_destinations WHERE id=:id AND is_active=1',['id'=>$destinationId]);
+        if(!$dest) json_response(['ok'=>false,'error'=>'Оберіть активний API-канал.'],422);
+        try {
+            $products=DB::fetchAll('SELECT id,supplier_id,available FROM effective_products WHERE is_deleted=0 AND id IN ('.implode(',',array_fill(0,count($ids),'?')).')',$ids);
+            if(count($products)!==count($ids)) throw new \RuntimeException('Частина карток більше недоступна.');
+            foreach($products as $p) if((!empty($dest['supplier_id'])&&(int)$p['supplier_id']!==(int)$dest['supplier_id'])||(!empty($dest['available_only'])&&!(int)$p['available'])) throw new \RuntimeException('Канал не принимает часть выбранных товаров по своим фильтрам.');
+            $ready=\App\WorkflowService::markReady($ids,$taskId,(int)$me['id'],(int)$me['org_id']);
+            $jobId=(int)DB::insert('workflow_update_jobs',['org_id'=>(int)$me['org_id'],'destination_id'=>$destinationId,'requested_by'=>(int)$me['id'],'product_ids'=>json_encode($ids),'status'=>'queued']);
+            \App\AuditLogger::log('workflow_update_queued','workflow_update_job',$jobId,['destination_id'=>$destinationId,'count'=>$ready,'source'=>'pipeline']);
+            if(!$this->startWorker($jobId)) self::runJob($jobId,60,100);
+            $_SESSION['pipeline_selection']=[]; $_SESSION['pipeline_index']=0;
+            $_SESSION['pipeline_saved']=[];
+            json_response(['ok'=>true,'job_id'=>$jobId,'message'=>'Партію позначено готовою та поставлено в чергу відправлення. Результат з’явиться в робочому дні.']);
+        } catch(\Throwable $e) { json_response(['ok'=>false,'error'=>$e->getMessage()],422); }
+    }
+
     public function index(): void
     {
         $me=Auth::user();$org=(int)$me['org_id'];$uid=(int)$me['id'];

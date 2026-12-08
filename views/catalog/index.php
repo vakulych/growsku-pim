@@ -19,6 +19,7 @@
             <button class="btn btn-sm" id="btn-clear-selection"><?= e(__('Reset')) ?></button>
             <button class="btn btn-sm" id="btn-bulk"><?= e(__('Bulk edit')) ?></button>
             <a class="btn btn-sm" href="<?= e(base_url('/team-work')) ?>"><?= e(__('Team workflow')) ?></a>
+            <a class="btn btn-primary btn-sm" href="<?= e(base_url('/workflow/queue')) ?>"><?= e(app_lang()==='ru'?'Конвейер карточек':'Конвеєр карток') ?> →</a>
             <a class="btn btn-primary btn-sm" href="<?= e(base_url('/team-work')) ?>"><?= e(__('Update to')) ?> →</a>
         </div>
     </div>

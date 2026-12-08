@@ -90,6 +90,10 @@ $router->group(function($r) {
     $r->add('GET',  '/',                        [App\Controllers\DashboardController::class, 'index']);
     $r->add('GET',  '/dashboard',                [App\Controllers\DashboardController::class, 'index']);
     $r->add('GET',  '/team-work',                [App\Controllers\WorkflowController::class, 'index']);
+    $r->add('GET',  '/workflow/queue',           [App\Controllers\WorkflowController::class, 'queue']);
+    $r->add('GET',  '/workflow/queue/product/{id}', [App\Controllers\WorkflowController::class, 'queueProduct']);
+    $r->add('POST', '/workflow/queue/save',      [App\Controllers\WorkflowController::class, 'queueSave']);
+    $r->add('POST', '/workflow/queue/send',      [App\Controllers\WorkflowController::class, 'queueSend']);
     $r->add('POST', '/team-work/tasks',          [App\Controllers\WorkflowController::class, 'createTask']);
     $r->add('POST', '/team-work/assign',         [App\Controllers\WorkflowController::class, 'assignTask']);
     $r->add('POST', '/team-work/close',          [App\Controllers\WorkflowController::class, 'closeDay']);

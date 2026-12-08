@@ -285,9 +285,9 @@ final class ToolsController
     public function reviewDraft(array $args): void
     {
         csrf_check(); Auth::requireAdmin();
-        $id=(int)$args['id']; $approve=(string)($_POST['decision']??'')==='approve'; $productId=0; $draftUserId=0; $finalStatus='rejected';
+        $id=(int)$args['id']; $approve=(string)($_POST['decision']??'')==='approve'; $productId=0; $draftUserId=0; $finalStatus='rejected'; $pipelineParams=[];
         $allowed=['name','article','supplier_article','manufacturer','vendor','ean13','upc','currency','balance','url','video','short_description','description','tags','meta_title','meta_keywords','meta_description','slug','unit_price_ratio','available_now_text','available_later_text','warehouse','store_id','visibility','condition','price','wholesale_price','old_price','discount_amount','discount_percent','price_rrc_uah','ecotax','width','height','depth','weight','delivery_addcost','tax_id','quantity','min_quantity','discount_from','discount_to','available_date','product_created_at','available','active','online_only','on_sale','available_for_order','action_when_out_of_stock','advanced_stock_management','depends_on_stock','customizable','uploadable_files','text_fields','is_edited'];
-        $found=DB::tx(function() use($id,$approve,$allowed,&$productId,&$draftUserId,&$finalStatus): bool {
+        $found=DB::tx(function() use($id,$approve,$allowed,&$productId,&$draftUserId,&$finalStatus,&$pipelineParams): bool {
             $draft=DB::fetch("SELECT * FROM product_drafts WHERE id=:id AND status='pending' FOR UPDATE",['id'=>$id]);
             if(!$draft) return false;
             $productId=(int)$draft['product_id'];
@@ -295,9 +295,15 @@ final class ToolsController
             $raw=json_decode((string)$draft['payload'],true);
             $payload=[];
             if(is_array($raw)) foreach($raw as $field=>$value) if(in_array((string)$field,$allowed,true)&&(is_scalar($value)||$value===null)) $payload[(string)$field]=$value;
+            if(is_array($raw)&&is_array($raw['_pipeline_params']??null)) $pipelineParams=$raw['_pipeline_params'];
             $product=DB::fetch('SELECT id FROM products WHERE id=:id AND is_deleted=0',['id'=>$productId]);
             if($approve&&$payload&&$product) {
                 DB::update('products',$payload,'id=:id',['id'=>$productId]);
+                if($pipelineParams) {
+                    DB::q('DELETE FROM product_params WHERE product_id=:id',['id'=>$productId]);
+                    foreach(array_slice($pipelineParams,0,80) as $sort=>$row) if(is_array($row)&&trim((string)($row['name']??''))!=='') DB::insert('product_params',['product_id'=>$productId,'name'=>mb_substr(trim((string)$row['name']),0,191),'value'=>mb_substr((string)($row['value']??''),0,1000),'sort'=>$sort]);
+                    DB::q('UPDATE products SET params_edited=1 WHERE id=:id',['id'=>$productId]);
+                }
                 $finalStatus='approved';
             }
             DB::update('product_drafts',['status'=>$finalStatus,'reviewed_at'=>date('Y-m-d H:i:s'),'reviewed_by'=>Auth::user()['id']??null],'id=:id AND status=\'pending\'',['id'=>$id]);
